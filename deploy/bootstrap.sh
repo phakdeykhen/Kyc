@@ -42,6 +42,8 @@ if [[ ! -s postgres.env ]]; then
   } > kyc.env
   echo "Generated postgres.env and kyc.env (mode 600); no secrets printed."
 fi
+# Added after first deploy: hosted verification links for integrating apps. Idempotent for existing env files.
+grep -q '^INTEGRATION_PUBLIC_BASE_URL=' kyc.env || echo "INTEGRATION_PUBLIC_BASE_URL=https://kyc.opssolution.tech" >> kyc.env
 chmod 600 postgres.env kyc.env
 
 # Self-signed TLS for the private database link (postgres runs as uid 999 in the image).

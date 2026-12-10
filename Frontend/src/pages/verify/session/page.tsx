@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ApplicantMessage, ApplicantShell } from "@/components/feature/ApplicantShell";
+import { ApplicantMessage, ApplicantShell, IntegrationBanner } from "@/components/feature/ApplicantShell";
 import StatusBadge from "@/components/base/StatusBadge";
 import Stepper, { type FlowStep } from "@/pages/verify/components/Stepper";
 import ConsentStage from "@/pages/verify/components/ConsentStage";
@@ -15,7 +15,7 @@ import { ApiError } from "@/api/http";
 import type { KycSession, SessionStatus, VerificationLevel } from "@/api/types";
 import { statusMeta } from "@/lib/badges";
 import { APPLICANT_FINISHED, SIDE_LABELS, documentLabel, requiredSides } from "@/lib/catalog";
-import { readApplicantCredential } from "@/pages/verify/applicantLink";
+import { readApplicantCredential, useIntegrationContext } from "@/pages/verify/applicantLink";
 
 const POLL_MS = 2000;
 const consentKey = (id: string) => `kyc-consent:${id}`;
@@ -37,6 +37,7 @@ export default function VerificationSession() {
   const { sessionId = "" } = useParams();
   const navigate = useNavigate();
   const [credential] = useState<Client | null>(() => readApplicantCredential(sessionId));
+  const integration = useIntegrationContext(credential, sessionId);
   const [session, setSession] = useState<KycSession | null>(null);
   const [error, setError] = useState("");
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
@@ -162,6 +163,7 @@ export default function VerificationSession() {
 
   return (
     <ApplicantShell>
+      <IntegrationBanner context={integration} />
       {error && (
         <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-md border border-accent-200 bg-accent-50 px-4 py-3 font-label text-sm text-accent-800">
           <span>{error}</span>

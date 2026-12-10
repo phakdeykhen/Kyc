@@ -5,11 +5,13 @@ import ApiKeyGate from "@/components/feature/ApiKeyGate";
 import ApiKeysPanel from "@/pages/developers/components/ApiKeysPanel";
 import WebhooksPanel from "@/pages/developers/components/WebhooksPanel";
 import RegistryPanel from "@/pages/developers/components/RegistryPanel";
+import ApplicationsPanel from "@/pages/developers/components/ApplicationsPanel";
 import { useApiKey } from "@/auth/useStaffAuth";
 
-type Tab = "keys" | "webhooks" | "registry";
+type Tab = "apps" | "keys" | "webhooks" | "registry";
 
 const tabs: { id: Tab; label: string; icon: string; scope?: string }[] = [
+  { id: "apps", label: "Applications & sandbox", icon: "ri-apps-2-line", scope: "applications:manage" },
   { id: "keys", label: "API keys", icon: "ri-key-2-line", scope: "keys:manage" },
   { id: "webhooks", label: "Webhooks", icon: "ri-link-m", scope: "webhooks:manage" },
   { id: "registry", label: "Document registry", icon: "ri-book-2-line" },
@@ -44,7 +46,7 @@ export default function DevelopersPage() {
 
 function DeveloperTabs() {
   const { organization, has, disconnect } = useApiKey();
-  const [tab, setTab] = useState<Tab>(() => (has("keys:manage") ? "keys" : has("webhooks:manage") ? "webhooks" : "registry"));
+  const [tab, setTab] = useState<Tab>(() => (has("applications:manage") ? "apps" : has("keys:manage") ? "keys" : has("webhooks:manage") ? "webhooks" : "registry"));
   const [copied, setCopied] = useState(false);
   if (!organization) return null;
   const credential = organization.credential;
@@ -127,6 +129,7 @@ function DeveloperTabs() {
       </div>
 
       <section className="mt-4">
+        {tab === "apps" && (has("applications:manage") ? <ApplicationsPanel /> : <NeedsScope scope="applications:manage" />)}
         {tab === "keys" && (has("keys:manage") ? <ApiKeysPanel /> : <NeedsScope scope="keys:manage" />)}
         {tab === "webhooks" && (has("webhooks:manage") ? <WebhooksPanel /> : <NeedsScope scope="webhooks:manage" />)}
         {tab === "registry" && <RegistryPanel />}

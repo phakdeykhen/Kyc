@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import type { Client } from "@/api/client";
+import { apiJson } from "@/api/http";
 
 // The applicant link carries the organization and the session client token in the URL fragment,
 // which browsers never send to a server. On arrival the page moves them into sessionStorage (this
@@ -16,7 +18,8 @@ export function applicantLink(sessionId: string, organizationId: string, clientT
 
 export function readApplicantCredential(sessionId: string): Client | null {
   const fragment = new URLSearchParams(window.location.hash.slice(1));
-  const org = fragment.get("org");
+  // Console links use `org`; links from POST /v1/verification-sessions (partner apps) use `organization`.
+  const org = fragment.get("org") ?? fragment.get("organization");
   const token = fragment.get("token");
   if (org && token) {
     try {
@@ -42,4 +45,46 @@ export function forgetApplicantCredential(sessionId: string): void {
   } catch {
     // ignore
   }
+}
+
+/** Partner-app context for sessions created through POST /v1/verification-sessions; null for console sessions. */
+export interface IntegrationContext {
+  branding: { display_name?: string; color?: string } | null;
+  sandbox: boolean;
+  return_url: string | null;
+}
+
+const contextKey = (sessionId: string) => `kyc-context:${sessionId}`;
+
+export function useIntegrationContext(credential: Client | null, sessionId: string): IntegrationContext | null {
+  const [context, setContext] = useState<IntegrationContext | null>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(contextKey(sessionId)) ?? "null") as IntegrationContext | null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (!credential) return;
+    let cancelled = false;
+    apiJson<IntegrationContext>(credential, `/v1/verification-sessions/${encodeURIComponent(sessionId)}/capture-context`)
+      .then((value) => {
+        if (cancelled) return;
+        // Only follow an https return URL; the server already checks it against the app's allowlist.
+        const safe = { ...value, return_url: value.return_url?.startsWith("https://") ? value.return_url : null };
+        setContext(safe);
+        try {
+          sessionStorage.setItem(contextKey(sessionId), JSON.stringify(safe));
+        } catch {
+          // ignore
+        }
+      })
+      .catch(() => {
+        // Console sessions have no partner app context, and an expired token keeps the cached copy.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [credential, sessionId]);
+  return context;
 }

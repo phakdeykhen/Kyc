@@ -32,3 +32,19 @@ export function ApplicantMessage({ icon, title, text, tone = "neutral", children
     </div>
   );
 }
+
+/** Shows which partner app asked for this verification, and marks sandbox sessions as tests. */
+export function IntegrationBanner({ context }: { context: { branding: { display_name?: string } | null; sandbox: boolean } | null }) {
+  if (!context) return null;
+  const name = context.branding?.display_name;
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2 font-label text-sm text-foreground-600">
+      {name && <span>Requested by <strong className="text-foreground-900">{name}</strong></span>}
+      {context.sandbox && (
+        <span className="rounded-full bg-accent-100 px-2 py-0.5 text-xs font-medium text-accent-800">
+          Sandbox test: no real decision is made
+        </span>
+      )}
+    </div>
+  );
+}

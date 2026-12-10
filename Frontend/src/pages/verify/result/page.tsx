@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ApplicantMessage, ApplicantShell } from "@/components/feature/ApplicantShell";
+import { ApplicantMessage, ApplicantShell, IntegrationBanner } from "@/components/feature/ApplicantShell";
 import { kycApi, type Client } from "@/api/client";
 import { ApiError } from "@/api/http";
 import type { KycSession } from "@/api/types";
-import { readApplicantCredential } from "@/pages/verify/applicantLink";
+import { readApplicantCredential, useIntegrationContext } from "@/pages/verify/applicantLink";
 import ApplicantGovernmentVerification from "@/pages/verify/components/ApplicantGovernmentVerification";
 
 // The person's view of the outcome. Reason codes, scores and reviewer notes stay with the
@@ -25,6 +25,7 @@ const REVIEW_POLL_MS = 15000;
 export default function VerificationResult() {
   const { sessionId = "" } = useParams();
   const [credential] = useState<Client | null>(() => readApplicantCredential(sessionId));
+  const integration = useIntegrationContext(credential, sessionId);
   const [session, setSession] = useState<KycSession | null>(null);
   const [error, setError] = useState("");
 
@@ -85,7 +86,17 @@ export default function VerificationResult() {
   }
   return (
     <ApplicantShell>
-      <ApplicantMessage icon={outcome.icon} tone={outcome.tone} title={outcome.title} text={outcome.text} />
+      <IntegrationBanner context={integration} />
+      <ApplicantMessage icon={outcome.icon} tone={outcome.tone} title={outcome.title} text={outcome.text}>
+        {integration?.return_url && (
+          // Navigation only: the partner app reads the result from its own backend, never from this link.
+          <a href={integration.return_url}
+             className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 font-label text-sm font-medium text-background-50 hover:bg-primary-600">
+            Return to {integration.branding?.display_name || "the app"}
+            <i className="ri-arrow-right-line text-base leading-none"></i>
+          </a>
+        )}
+      </ApplicantMessage>
       {session.status === "VERIFIED" && (
         <div className="mt-5 rounded-lg border border-background-300 p-5">
           <p className="mb-3 font-label text-sm">Optional: recognize yourself during future scans. Declining does not change your KYC result. Sign in to your own account to continue.</p>
