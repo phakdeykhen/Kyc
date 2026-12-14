@@ -91,7 +91,7 @@ export default function NewVerification() {
                   <input type="text" value={reference} maxLength={128} autoFocus
                          onChange={(event) => { setReference(event.target.value); setError(""); }}
                          placeholder="e.g. EMP-0042"
-                         className="mt-2 w-full rounded-md border border-background-300 bg-background-50 px-3 py-3 font-label text-base text-foreground-900 outline-none placeholder:text-foreground-400 focus:border-primary-400 focus:ring-2 focus:ring-primary-100" />
+                         className="mt-2 w-full rounded-md border border-background-300 bg-background-50 px-3 py-3 font-label text-base text-foreground-900 outline-none placeholder:text-foreground-400" />
                   <p className="mt-1.5 font-label text-xs text-foreground-500">Use an ID from your own system, not the person's name.</p>
                 </fieldset>
 

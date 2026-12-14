@@ -142,6 +142,10 @@ button, label, .font-label {
 
 /* Shared navigation and brand */
 :focus-visible { outline: 2px solid #d5ff70; outline-offset: 5px; }
+/* Text fields show focus as one lime border, not a second outline floating around the box. */
+input:not([type=checkbox]):not([type=radio]):focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: none; border-color: #d5ff70; box-shadow: 0 0 0 1px #d5ff70;
+}
 ::selection { background: #d5ff70; color: #000; }
 .verix-brand { display: inline-flex; align-items: center; gap: 9px; color: #fff; white-space: nowrap; }
 .verix-brand > span:first-of-type { font-size: 29px; font-weight: 800; letter-spacing: -1.5px; }
