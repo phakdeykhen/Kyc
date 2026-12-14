@@ -23,6 +23,8 @@ const OPEN_STATUSES = new Set(["CREATED", "DOCUMENT_REQUIRED", "DOCUMENT_PROCESS
 export default function SessionDetailPage() {
   const { sessionId = "" } = useParams();
   const { credential, signOut } = useReviewer();
+  // Staff follow progress with their sign-in; the API-key tools below are for developers who connected one.
+  const { apiKey } = useApiKey();
   const [data, setData] = useState<ReviewCase | null>(null);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
@@ -39,6 +41,13 @@ export default function SessionDetailPage() {
       });
     return () => { live = false; };
   }, [credential, sessionId, signOut, reload]);
+
+  const open = data ? OPEN_STATUSES.has(data.session.status) || data.session.status === "PROCESSING" : true;
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setInterval(() => setReload((n) => n + 1), 5000);
+    return () => window.clearInterval(timer);
+  }, [open]);
 
   const session = data?.session;
   return (
@@ -88,9 +97,13 @@ export default function SessionDetailPage() {
             </div>
 
             <div className="mt-6">
-              <ApiKeyGate purpose="read results and act on this session" scopes={["sessions:read", "sessions:write", "data:erase"]}>
-                <BackendView data={data} onChanged={() => setReload((n) => n + 1)} />
-              </ApiKeyGate>
+              {apiKey ? (
+                <ApiKeyGate purpose="read results and act on this session" scopes={["sessions:read", "sessions:write", "data:erase"]}>
+                  <BackendView data={data} onChanged={() => setReload((n) => n + 1)} />
+                </ApiKeyGate>
+              ) : (
+                <StaffProgress status={session.status} sessionId={session.session_id} />
+              )}
             </div>
           </>
         )}
@@ -384,5 +397,50 @@ function DecisionCard({ result }: { result: SessionResult }) {
         </div>
       )}
     </div>
+  );
+}
+
+const PROGRESS = [
+  { label: "Link opened, consent given", done: ["DOCUMENT_REQUIRED", "DOCUMENT_PROCESSING", "SELFIE_REQUIRED", "LIVENESS_REQUIRED", "NFC_REQUIRED", "PROCESSING"] },
+  { label: "ID card photographed", done: ["SELFIE_REQUIRED", "LIVENESS_REQUIRED", "NFC_REQUIRED", "PROCESSING"] },
+  { label: "Selfie taken", done: ["LIVENESS_REQUIRED", "NFC_REQUIRED", "PROCESSING"] },
+  { label: "Live face check", done: ["PROCESSING"] },
+];
+const FINAL_TEXT: Record<string, string> = {
+  VERIFIED: "Verified.",
+  REJECTED: "Not verified.",
+  MANUAL_REVIEW: "Finished. Waiting for a reviewer.",
+  EXPIRED: "The link expired before the person finished. Create a new verification.",
+};
+
+/** Where the person is, for staff: no API key needed. Refreshes every few seconds while open. */
+function StaffProgress({ status, sessionId }: { status: string; sessionId: string }) {
+  const final = FINAL_TEXT[status];
+  return (
+    <section className={card}>
+      <h2 className={title}>Progress</h2>
+      {final ? (
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="font-label text-sm text-foreground-800">{final}</p>
+          {status === "MANUAL_REVIEW" && (
+            <Link to={`/review/${sessionId}`} className="button button-white justify-center">Open the case</Link>
+          )}
+        </div>
+      ) : (
+        <ol className="mt-3 flex flex-col gap-2.5">
+          {PROGRESS.map((step, index) => {
+            const done = step.done.includes(status);
+            const current = !done && (index === 0 ? status === "CREATED" : PROGRESS[index - 1].done.includes(status));
+            return (
+              <li key={step.label} className="flex items-center gap-3 font-label text-sm">
+                <i className={`text-lg leading-none ${done ? "ri-checkbox-circle-fill text-primary-500" : current ? "ri-loader-4-line animate-spin text-foreground-600" : "ri-checkbox-blank-circle-line text-foreground-300"}`} aria-hidden="true"></i>
+                <span className={done ? "text-foreground-800" : current ? "text-foreground-950" : "text-foreground-500"}>{step.label}</span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {!final && <p className="mt-3 font-label text-xs text-foreground-500">This page updates by itself.</p>}
+    </section>
   );
 }
