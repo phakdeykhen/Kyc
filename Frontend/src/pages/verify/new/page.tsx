@@ -9,6 +9,7 @@ import type { DocumentTypeCode, KycSession, VerificationLevel } from "@/api/type
 import { useReviewer } from "@/auth/useStaffAuth";
 import { documentLabel } from "@/lib/catalog";
 import { applicantLink } from "@/pages/verify/applicantLink";
+import { prefersPhoneHandoff } from "@/pages/verify/components/ContinueOnPhone";
 
 // Staff verifications are always the same: Cambodian National ID, with selfie and live face (head movement).
 const DOCUMENT_TYPE: DocumentTypeCode = "KH_NATIONAL_ID";
@@ -110,6 +111,9 @@ export default function NewVerification() {
 function LinkReady({ session, link, onAnother }: { session: KycSession; link: string; onAnother: () => void }) {
   const [qr, setQr] = useState("");
   const [copied, setCopied] = useState(false);
+  // On a phone the person usually verifies right here; the QR is only for handing over to another phone.
+  const [onPhone] = useState(() => !prefersPhoneHandoff());
+  const [showQr, setShowQr] = useState(!onPhone);
 
   useEffect(() => {
     let live = true;
@@ -139,16 +143,30 @@ function LinkReady({ session, link, onAnother }: { session: KycSession; link: st
         </p>
       </div>
 
-      <div className="flex h-[232px] w-[232px] items-center justify-center rounded-lg bg-white p-3">
-        {qr ? <img src={qr} alt="QR code of the verification link" className="h-full w-full" />
-          : <i className="ri-loader-4-line animate-spin text-2xl leading-none text-foreground-400"></i>}
-      </div>
-      <p className="max-w-sm font-label text-sm text-foreground-700">
-        Ask the person to scan this with their phone camera, or send them the link. It works for this person only.
-      </p>
+      {onPhone && (
+        <a href={link} target="_blank" rel="noreferrer" className="button button-white w-full justify-center" data-testid="start-here">
+          <i className="ri-shield-user-line text-base leading-none"></i>Start verification on this phone
+        </a>
+      )}
+
+      {showQr ? (
+        <>
+          <div className="flex h-[232px] w-[232px] items-center justify-center rounded-lg bg-white p-3">
+            {qr ? <img src={qr} alt="QR code of the verification link" className="h-full w-full" />
+              : <i className="ri-loader-4-line animate-spin text-2xl leading-none text-foreground-400"></i>}
+          </div>
+          <p className="max-w-sm font-label text-sm text-foreground-700">
+            {onPhone ? "Another phone can scan this to do the verification there." : "Ask the person to scan this with their phone camera, or send them the link."} It works for this person only.
+          </p>
+        </>
+      ) : (
+        <button type="button" onClick={() => setShowQr(true)} className="font-label text-sm text-foreground-600 underline">
+          Show QR code for another phone
+        </button>
+      )}
 
       <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-        <button type="button" onClick={copy} className="button button-white justify-center">
+        <button type="button" onClick={copy} className={`button ${onPhone ? "button-dark" : "button-white"} justify-center`}>
           <i className={`${copied ? "ri-check-line" : "ri-file-copy-line"} text-base leading-none`}></i>
           {copied ? "Copied" : "Copy link"}
         </button>
