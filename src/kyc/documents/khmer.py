@@ -71,6 +71,16 @@ def parse_sex(text: str) -> Normalized:
     return Normalized(None, ("SEX_UNRECOGNIZED",))
 
 
+def parse_height(text: str) -> Normalized:
+    """Height as printed on Khmer ID cards, e.g. "១៦៨ ស.ម" (centimetres) → "168 cm"."""
+    value = clean(text).translate(_DIGIT_MAP)
+    for match in re.finditer(r"(?<!\d)(\d{2,3})(?!\d)", value):
+        number = int(match.group(1))
+        if 100 <= number <= 230:
+            return Normalized(f"{number} cm")
+    return Normalized(None, ("HEIGHT_UNRECOGNIZED",))
+
+
 def latin_name(text: str) -> Normalized:
     value = clean(text).upper()
     stripped = re.sub(r"[^A-Z \-']", "", value)

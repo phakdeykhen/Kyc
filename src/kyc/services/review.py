@@ -292,6 +292,10 @@ def decide(db: Session, reviewer: ReviewerContext, session_id: UUID, action: str
     if record.version != expected_version:
         return _error(409, "CASE_CHANGED", "The case changed since you opened it. Reload and review again.",
                       version=record.version)
+    if record.created_by == reviewer.actor_id:
+        # Separation of duties: whoever sent the link cannot also be the one who decides it.
+        _audit(db, reviewer, record, request_id, "REVIEW_OWN_SESSION_REFUSED", [])
+        return _error(403, "OWN_SESSION", "You created this verification, so another reviewer must decide it.")
     evidence = collect_evidence(db, record)
     if action == "APPROVE":
         document = evidence.document

@@ -491,10 +491,7 @@ export default function LivenessStage({ credential, sessionId, onSessionChanged 
               <div className="mx-auto min-h-[52px] w-full max-w-sm shrink-0" data-testid="liveness-hold">
                 {!checkingNow && !complete && (
                   <>
-                    <div className="mb-2 flex items-center justify-between font-label text-sm text-slate-200">
-                      <span>{phase === "confirmed" ? "✓ Hold confirmed" : "Hold progress"}</span>
-                      <span>{Math.min(held, required)} of {required} checks</span>
-                    </div>
+                    {/* One counter is enough (top of the screen); the hold is shown only as a filling bar. */}
                     <div role="progressbar" aria-label="Valid hold checks" aria-valuemin={0} aria-valuemax={required} aria-valuenow={Math.min(held, required)}
                          aria-valuetext={`${Math.min(held, required)} of ${required} fresh checks confirmed`}
                          className="h-2 overflow-hidden rounded-full bg-slate-600">

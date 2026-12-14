@@ -1,6 +1,7 @@
 import { apiBlob, apiJson, type Credential } from "@/api/http";
+import type { NewSession } from "@/api/client";
 import type {
-  DecisionResponse, Page, QueueItem, ReviewAction, ReviewCase, ReviewerProfile, SessionList, SessionStatus,
+  DecisionResponse, KycSession, Page, QueueItem, ReviewAction, ReviewCase, ReviewerProfile, SessionList, SessionStatus,
 } from "@/api/types";
 
 type Reviewer = Extract<Credential, { kind: "reviewer" }>;
@@ -16,6 +17,11 @@ export const reviewApi = {
     apiJson<SessionList>(credential, "/v1/review/sessions", {
       query: { limit: options.limit ?? 50, offset: options.offset ?? 0, status: options.status, user_id: options.userId },
     }),
+
+  /** Staff send a verification link without an API key (role REVIEWER; the creator cannot decide the case). */
+  createLink: (credential: Reviewer, body: NewSession) =>
+    apiJson<{ session: KycSession; client_token: string; expires_at: string }>(credential, "/v1/review/sessions",
+                                                                              { method: "POST", json: body }),
 
   getCase: (credential: Reviewer, sessionId: string) =>
     apiJson<ReviewCase>(credential, `/v1/review/${encodeURIComponent(sessionId)}`),

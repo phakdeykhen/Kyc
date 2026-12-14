@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import AppHeader from "@/components/feature/AppHeader";
-import SiteFooter from "@/components/feature/SiteFooter";
+import StaffFooter from "@/components/feature/StaffFooter";
 import ReviewFilters, { type ReviewFilterState } from "@/pages/review/components/ReviewFilters";
 import { AllSessionsTable, QueueTable } from "@/pages/review/components/ReviewQueueTable";
 import { ApiError } from "@/api/http";
@@ -182,7 +182,7 @@ export default function ReviewQueuePage() {
         </section>
       </main>
 
-      <SiteFooter />
+      <StaffFooter />
     </div>
   );
 }

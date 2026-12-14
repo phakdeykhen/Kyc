@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import AppHeader from "@/components/feature/AppHeader";
-import SiteFooter from "@/components/feature/SiteFooter";
+import StaffFooter from "@/components/feature/StaffFooter";
 import StatusBadge from "@/components/base/StatusBadge";
 import Modal from "@/components/base/Modal";
 import ApiKeyGate from "@/components/feature/ApiKeyGate";
@@ -95,7 +95,7 @@ export default function SessionDetailPage() {
           </>
         )}
       </main>
-      <SiteFooter />
+      <StaffFooter />
     </div>
   );
 }

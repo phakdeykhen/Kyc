@@ -103,7 +103,13 @@ class FrameEngine(InjectedFaceEngine):
     def embed(self, image, detection_):
         if not hasattr(image, "getpixel") or image.size != (640, 480):
             return super().embed(image, detection_)
-        return unit(self._lookup(image)[2])
+        identity = self._lookup(image)[2]
+        if isinstance(identity, float):
+            # The reference person (unit 0) seen at this cosine similarity, e.g. with a turned head.
+            vector = np.zeros(128, dtype=np.float32)
+            vector[0], vector[1] = identity, (1 - identity ** 2) ** 0.5
+            return FaceEmbedding(vector)
+        return unit(identity)
 
 
 def image_frames(engine, items):
@@ -343,6 +349,24 @@ class AssessorTests(unittest.TestCase):
         self.assertEqual(outcome.reason_codes, ["CHALLENGE_NOT_COMPLETED"])
         still = self.run_frames([(index, real_head("LOOK_STRAIGHT", index * 0.3)) for index in (0, 1, 2, 3)])
         self.assertTrue(still.retryable)
+
+    def test_same_person_with_lower_scores_while_turning_is_not_called_a_face_swap(self):
+        # Production regression: a genuine applicant's turned-head frames scored below the pass line.
+        frames = [(index, landmarks, 1, 0.3 if index else 0) for index, landmarks in self.live()]
+        outcome = self.run_frames(frames)
+        self.assertNotEqual(outcome.attack_type, "POSSIBLE_FACE_SWAP")
+        self.assertNotIn("IDENTITY_CONTINUITY_NOT_ESTABLISHED", outcome.reason_codes)
+        self.assertEqual(outcome.metrics["identity_min_turned"], 0.3)
+
+    def test_turned_frame_that_looks_like_someone_else_is_still_a_face_swap(self):
+        frames = [(index, landmarks, 1, 0.1 if index == 2 else 0) for index, landmarks in self.live()]
+        outcome = self.run_frames(frames)
+        self.assertEqual((outcome.result, outcome.attack_type), (CheckResult.REVIEW, "POSSIBLE_FACE_SWAP"))
+
+    def test_frontal_frame_must_still_match_the_selfie_at_the_pass_line(self):
+        frames = [(index, landmarks, 1, 0.3 if index == 0 else 0) for index, landmarks in self.live()]
+        outcome = self.run_frames(frames)
+        self.assertEqual((outcome.result, outcome.attack_type), (CheckResult.REVIEW, "POSSIBLE_FACE_SWAP"))
 
     def test_someone_else_appearing_mid_challenge_is_not_accepted(self):
         frames = self.live()

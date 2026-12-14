@@ -29,8 +29,9 @@ TOKEN_PREFIX = "rvw_"
 # VIEW_IDENTITY  unmasked identity fields and reviewers' free-text notes
 # VIEW_IMAGES document photos and selfie, while retention allows
 # DECIDE      approve, reject, request recapture
+# CREATE_SESSION  send a verification link from the console (never for a case they then decide)
 ROLES = {
-    "REVIEWER": frozenset({"VIEW_CASE", "VIEW_IDENTITY", "VIEW_IMAGES", "DECIDE"}),
+    "REVIEWER": frozenset({"VIEW_CASE", "VIEW_IDENTITY", "VIEW_IMAGES", "DECIDE", "CREATE_SESSION"}),
     "AUDITOR": frozenset({"VIEW_CASE"}),
 }
 

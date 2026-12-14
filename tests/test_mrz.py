@@ -79,6 +79,16 @@ class ParserTests(unittest.TestCase):
         result = parser.read(passes, TODAY)
         self.assertEqual((result.surname, result.given_names), ("SOK", "SOPHEA"))
 
+    def test_identical_name_readings_from_several_passes_each_count_as_a_vote(self):
+        # Production regression: two passes read the name identically, and two one-off misreads with
+        # different filler noise ("<" read as "S" before the given name) must not outvote them.
+        first, second, _ = td1()
+        clean = "SOK<<SOPHEA<<<<<<<<<<<<<<<<<<<"
+        passes = [first, second, clean, first, second, clean,
+                  "SOK<<SSOPHEA<<<<<<<<<<LL<<<LL", "SOK<<SSOPHEA<<<<<<<<<<<L<<L<L"]
+        result = parser.read(passes, TODAY)
+        self.assertEqual((result.surname, result.given_names), ("SOK", "SOPHEA"))
+
     def test_td1_first_line_with_lost_or_misread_filler_and_o_for_zero_is_repaired(self):
         # Real-card regression: line 1 was never read at full width, and '0' in the number came out as 'O'.
         first, second, third = td1(number="010203040")

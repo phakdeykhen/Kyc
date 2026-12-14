@@ -228,14 +228,24 @@ def assess(frames: list[tuple[int, Image.Image, str]], steps: tuple[str, ...], e
 
     # Identity continuity: every frame must still be the person who took the selfie.
     if reference is not None:
-        scores = []
+        # Frontal frames face the camera like the selfie, so they must match at the full threshold.
+        # A turned head lowers any face-recognition score for the same person, so turned frames
+        # must only stay clear of "a different person" (the fail threshold).
+        # A face swapped in at any point still fails: frontal frames at the pass line, turned at the fail line.
+        frontal_scores, turned_scores = [], []
         embeddings: dict[int, FaceEmbedding] = {}
-        for frame_number, _, image, detection in detections:
+        for frame_number, index, image, detection in detections:
             embedding = engine.embed(image, detection)
-            scores.append(compare_embeddings(reference, embedding, match_policy).score)
+            score = compare_embeddings(reference, embedding, match_policy).score
+            (frontal_scores if index == 0 else turned_scores).append(score)
             embeddings[frame_number] = embedding
-        metrics["identity_frames"] = len(scores)
-        if scores and min(scores) < match_policy.pass_threshold:
+        metrics["identity_frames"] = len(frontal_scores) + len(turned_scores)
+        if frontal_scores:
+            metrics["identity_min_frontal"] = round(min(frontal_scores), 4)
+        if turned_scores:
+            metrics["identity_min_turned"] = round(min(turned_scores), 4)
+        if (frontal_scores and min(frontal_scores) < match_policy.pass_threshold) \
+                or (turned_scores and min(turned_scores) < match_policy.fail_threshold):
             reasons_out = ["IDENTITY_CONTINUITY_NOT_ESTABLISHED"]
             return LivenessOutcome(CheckResult.REVIEW, round(completed / (len(steps) - 1) * 0.5, 3), reasons_out, False,
                                    attack_type="POSSIBLE_FACE_SWAP", steps=step_results, metrics=metrics)

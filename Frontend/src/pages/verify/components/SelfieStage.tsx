@@ -6,6 +6,7 @@ import type { SelfieResult, SessionStatus } from "@/api/types";
 import { useCamera, useLightHint } from "@/lib/useCamera";
 import CameraView from "@/pages/verify/components/CameraView";
 import QualityGrid from "@/pages/verify/components/QualityGrid";
+import { hasFaceConsent } from "@/lib/faceConsent";
 
 interface SelfieStageProps {
   credential: Client;
@@ -18,7 +19,9 @@ interface SelfieStageProps {
 /** Live selfie, compared only with this session's document portrait. Needs explicit biometric consent. */
 export default function SelfieStage({ credential, sessionId, onSessionChanged, onDocumentRecapture }: SelfieStageProps) {
   const camera = useCamera("user");
-  const [consent, setConsent] = useState(false);
+  // Usually given on the first screen; asked here only if this tab does not have it.
+  const [askedEarlier] = useState(() => hasFaceConsent(sessionId));
+  const [consent, setConsent] = useState(askedEarlier);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [last, setLast] = useState<SelfieResult | null>(null);
@@ -75,14 +78,14 @@ export default function SelfieStage({ credential, sessionId, onSessionChanged, o
         <p className="mt-0.5 font-label text-sm text-foreground-600">Look straight at the camera with your whole face inside the oval, in even light.</p>
       </div>
 
-      <label className="flex cursor-pointer items-start gap-3 rounded-md border border-background-200 bg-background-100/60 p-3.5">
+      {!askedEarlier && <label className="flex cursor-pointer items-start gap-3 rounded-md border border-background-200 bg-background-100/60 p-3.5">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)}
                className="mt-0.5 h-4 w-4 shrink-0 accent-[oklch(var(--primary-500))]" />
         <span className="font-label text-xs leading-relaxed text-foreground-700">
           I agree that my selfie is compared with the photo on my document to confirm I am its owner. The face template is
           stored encrypted, deleted after the retention period, and never shared through the API.
         </span>
-      </label>
+      </label>}
 
       <CameraView videoRef={camera.videoRef} state={camera.state} shape="face"
                   hint={busy ? "Checking your selfie…" : lightHint ?? "Center your face in the oval and look at the camera."}
@@ -115,10 +118,10 @@ export default function SelfieStage({ credential, sessionId, onSessionChanged, o
 
       {error && <p role="alert" className="rounded-md border border-accent-200 bg-accent-50 px-4 py-3 font-label text-sm text-accent-800">{error}</p>}
 
-      {last && (
+      {last && last.capture_status !== "ACCEPTED" && (
         <QualityGrid
           title="Selfie quality"
-          passed={last.capture_status === "ACCEPTED"}
+          passed={false}
           metrics={numeric.map(([key, value]) => ({ key, label: key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), value }))}
           instructions={last.instructions}
           policyVersion={`${last.attempts_remaining} attempts left`}

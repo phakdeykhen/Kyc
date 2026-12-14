@@ -22,5 +22,8 @@ export default function ApplicantGovernmentVerification({ credential, sessionId,
     return () => controller.abort();
   }, [credential, sessionId, version, attempt]);
 
+  // The person only needs this card when there is something to do: an official link was found on the card.
+  // "No official QR" and similar states read like an error to applicants, so staff see them in review instead.
+  if (loading || error || !data || (data.status !== "LINK_AVAILABLE" && data.status !== "LINK_RESTRICTED")) return null;
   return <GovernmentVerificationPanel data={data} loading={loading} error={error} onRetry={() => setAttempt((value) => value + 1)} />;
 }

@@ -22,7 +22,7 @@ export default function SessionsTable({ items, total }: SessionsTableProps) {
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-background-200 px-4 py-3.5 md:px-5">
         <div className="flex items-center gap-2">
           <h2 className="font-heading text-base font-semibold text-foreground-950">Recent sessions</h2>
-          <span className="rounded-full bg-secondary-100 px-2 py-0.5 font-label text-xs text-secondary-700">latest change first</span>
+          <span className="hidden rounded-full bg-secondary-100 px-2 py-0.5 font-label text-xs text-secondary-700 sm:inline">latest change first</span>
         </div>
         <button type="button" onClick={() => navigate("/review?view=all")}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-background-300 px-3 py-1.5 font-label text-xs text-foreground-700 transition-colors hover:bg-background-100">
@@ -38,7 +38,24 @@ export default function SessionsTable({ items, total }: SessionsTableProps) {
       ) : items.length === 0 ? (
         <div className="py-12 text-center font-label text-sm text-foreground-500">No sessions yet. Start a verification to create one.</div>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        {/* Phones: one tappable row per session, no sideways scrolling. */}
+        <ul className="divide-y divide-background-200 md:hidden">
+          {items.map((item) => (
+            <li key={item.session_id}>
+              <button type="button" onClick={() => open(item)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-background-100/70">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-label text-sm font-medium text-foreground-950">{item.user_id}</div>
+                  <div className="mt-0.5 truncate font-label text-xs text-foreground-500">
+                    {documentLabel(item.expected_document_type)} · {since(item.updated_at)} ago
+                  </div>
+                </div>
+                <StatusBadge meta={statusMeta(item.status)} size="sm" />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[720px] border-collapse text-left">
             <thead>
               <tr className="border-b border-background-200">
@@ -83,6 +100,7 @@ export default function SessionsTable({ items, total }: SessionsTableProps) {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );

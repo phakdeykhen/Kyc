@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
@@ -233,6 +233,41 @@ class ReviewDecisionTests(ReviewCase):
             self.assertEqual(db.scalar(sa.select(sa.func.count()).select_from(ManualReview)), 1)
         code, queue, _ = await self.get("/v1/review/queue", self.reviewer)
         self.assertEqual(queue["total"], 0)
+
+
+class ReviewerCreatesLinkTests(ReviewCase):
+    BODY = {"user_id": "staff-0042", "country": "KH", "expected_document_type": "KH_NATIONAL_ID",
+            "verification_level": "DOCUMENT_ONLY"}
+
+    async def test_reviewer_creates_a_session_and_device_token_without_an_api_key(self):
+        code, body, _ = await call(self.app, "/v1/review/sessions", "POST", body=self.BODY, headers=self.reviewer)
+        self.assertEqual(code, 201, body)
+        session_id = body["session"]["session_id"]
+        self.assertTrue(body["client_token"])
+        # The device token works on the applicant API for this session only.
+        device = {"Authorization": f"Bearer {body['client_token']}", "X-Organization-ID": str(self.org)}
+        self.assertEqual((await call(self.app, f"/v1/kyc/{session_id}", headers=device))[0], 200)
+        with Session(self.engine) as db:
+            record = db.get(KYCSession, UUID(session_id))
+            self.assertEqual(record.created_by, f"reviewer:{self.reviewer_id}")
+            actions = set(db.scalars(sa.select(AuditLog.action).where(AuditLog.session_id == record.id)))
+            self.assertTrue({"SESSION_CREATED", "CLIENT_TOKEN_ISSUED"} <= actions)
+
+    async def test_auditors_and_api_keys_cannot_use_the_reviewer_create_route(self):
+        code, _, _ = await call(self.app, "/v1/review/sessions", "POST", body=self.BODY, headers=self.auditor)
+        self.assertEqual(code, 403)
+        code, _, _ = await call(self.app, "/v1/review/sessions", "POST", body=self.BODY, headers=self.headers)
+        self.assertEqual(code, 401)
+
+    async def test_the_reviewer_who_created_a_case_cannot_decide_it(self):
+        session_id = await self.in_review()
+        with Session(self.engine) as db, db.begin():
+            db.get(KYCSession, session_id).created_by = f"reviewer:{self.reviewer_id}"
+        code, body, _ = await self.decide(session_id)
+        self.assertEqual((code, body["reason_code"]), (403, "OWN_SESSION"))
+        other, _ = self.make_reviewer("Chan Lina", "REVIEWER")
+        code, body, _ = await self.decide(session_id, headers=other)
+        self.assertEqual((code, body["status"]), (200, "VERIFIED"), body)
 
 
 class ReviewDashboardTests(ReviewCase):

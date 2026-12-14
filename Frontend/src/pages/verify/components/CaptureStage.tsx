@@ -185,26 +185,43 @@ export default function CaptureStage({ credential, sessionId, documentType, side
                }} />
       </div>
 
-      {remaining !== null && <p className="text-center font-label text-xs text-foreground-600">{remaining} photo attempts left.</p>}
+      {/* The attempt count matters only when it is running out. */}
+      {remaining !== null && remaining <= 5 && (
+        <p className="text-center font-label text-xs text-foreground-600">{remaining} photo attempts left.</p>
+      )}
 
       {error && <p role="alert" className="rounded-md border border-accent-200 bg-accent-50 px-4 py-3 font-label text-sm text-accent-800">{error}</p>}
       {!error && camera.state === "unavailable" && camera.error && <p role="alert" className="font-label text-sm text-accent-800">{camera.error}</p>}
 
-      {last && <p className="font-label text-sm text-foreground-800" role="status" data-testid="document-photo-feedback">
-        {last.capture_status === "ACCEPTED" ? `${SIDE_LABELS[last.side]} photo quality passed. Your document details still need to be read and checked.`
-          : photoReasons.length ? photoReasons.join(" ") : "This photo did not pass the quality check. Follow the tips below and try again."}
-      </p>}
+      {last && (last.capture_status === "ACCEPTED" ? (
+        <p className="flex items-center gap-2 rounded-md border border-primary-200 bg-primary-50 px-4 py-3 font-label text-sm font-medium text-primary-800"
+           role="status" data-testid="document-photo-feedback">
+          <i className="ri-checkbox-circle-fill text-lg leading-none"></i>
+          {SIDE_LABELS[last.side]} photo accepted.
+        </p>
+      ) : (
+        <p className="rounded-md border border-accent-200 bg-accent-50 px-4 py-3 font-label text-sm text-accent-900"
+           role="status" data-testid="document-photo-feedback">
+          {photoReasons.length ? photoReasons.join(" ") : "This photo did not pass the quality check. Follow the tips below and try again."}
+        </p>
+      ))}
 
-      {last && (
-        <QualityGrid
-          title={`${SIDE_LABELS[last.side]} · photo quality`}
-          passed={last.capture_status === "ACCEPTED"}
-          overall={last.quality.overall_quality}
-          metrics={Object.entries(QUALITY_LABELS).map(([key, label]) => ({
-            key, label, value: Number(last.quality[key as keyof typeof last.quality] ?? 0) }))}
-          instructions={last.instructions}
-          policyVersion={`${last.quality.policy_version} · ${last.attempts_remaining} attempts left`}
-        />
+      {/* Measurements help only when a photo must be retaken, and stay folded away even then. */}
+      {last && last.capture_status !== "ACCEPTED" && (
+        <details className="rounded-md border border-background-200 px-4 py-3 font-label text-sm text-foreground-700">
+          <summary className="cursor-pointer select-none">Why was it not accepted?</summary>
+          <div className="mt-3">
+            <QualityGrid
+              title={`${SIDE_LABELS[last.side]} · photo quality`}
+              passed={false}
+              overall={last.quality.overall_quality}
+              metrics={Object.entries(QUALITY_LABELS).map(([key, label]) => ({
+                key, label, value: Number(last.quality[key as keyof typeof last.quality] ?? 0) }))}
+              instructions={last.instructions}
+              policyVersion={`${last.quality.policy_version} · ${last.attempts_remaining} attempts left`}
+            />
+          </div>
+        </details>
       )}
     </div>
   );

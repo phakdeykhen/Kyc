@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApplicantMessage, ApplicantShell, IntegrationBanner } from "@/components/feature/ApplicantShell";
-import StatusBadge from "@/components/base/StatusBadge";
 import Stepper, { type FlowStep } from "@/pages/verify/components/Stepper";
 import ConsentStage from "@/pages/verify/components/ConsentStage";
 import CaptureStage from "@/pages/verify/components/CaptureStage";
@@ -9,11 +8,11 @@ import SelfieStage from "@/pages/verify/components/SelfieStage";
 import LivenessStage from "@/pages/verify/components/LivenessStage";
 import NfcStage from "@/pages/verify/components/NfcStage";
 import ProcessingStage from "@/pages/verify/components/ProcessingStage";
+import ContinueOnPhone, { prefersPhoneHandoff } from "@/pages/verify/components/ContinueOnPhone";
 import ApplicantGovernmentVerification from "@/pages/verify/components/ApplicantGovernmentVerification";
 import { kycApi, type Client } from "@/api/client";
 import { ApiError } from "@/api/http";
 import type { KycSession, SessionStatus, VerificationLevel } from "@/api/types";
-import { statusMeta } from "@/lib/badges";
 import { APPLICANT_FINISHED, SIDE_LABELS, documentLabel, requiredSides } from "@/lib/catalog";
 import { readApplicantCredential, useIntegrationContext } from "@/pages/verify/applicantLink";
 
@@ -122,15 +121,19 @@ export default function VerificationSession() {
     );
   }
 
+  // Offered on computers before the card photos; phones already hold a better camera.
+  const handoff = prefersPhoneHandoff();
   let stage = null;
   if (session) {
     const s = session.status;
     if ((s === "CREATED" || s === "DOCUMENT_REQUIRED") && !consented) {
       stage = <ConsentStage credential={credential} sessionId={sessionId} documentType={session.expected_document_type}
+                            includesFace={session.verification_level !== "DOCUMENT_ONLY"}
                             onConsented={markConsented} onSessionChanged={onSessionChanged} />;
     } else if (s === "CREATED" || s === "DOCUMENT_REQUIRED") {
       stage = (
         <>
+          {handoff && <ContinueOnPhone credential={credential} sessionId={sessionId} onPoll={refresh} />}
           {portraitRecapture && (
             <div role="alert" className="mb-4 flex gap-3 rounded-lg border border-accent-200 bg-accent-50 px-4 py-3">
               <i className="ri-error-warning-line mt-0.5 text-lg leading-none text-accent-700"></i>
@@ -178,20 +181,17 @@ export default function VerificationSession() {
         )
       ) : (
         <>
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground-950">Verify your identity</h1>
-              <p className="mt-1 font-label text-sm text-foreground-600">
-                {documentLabel(session.expected_document_type)}
-                {minutesLeft !== null && ` · ${minutesLeft > 0 ? `about ${minutesLeft} min left` : "expiring now"}`}
-              </p>
-            </div>
-            <StatusBadge meta={statusMeta(session.status)} />
+          <div className="mb-4">
+            <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground-950 sm:text-2xl">Verify your identity</h1>
+            <p className="mt-1 font-label text-sm text-foreground-600">
+              {documentLabel(session.expected_document_type)}
+              {minutesLeft !== null && ` · ${minutesLeft > 0 ? `about ${minutesLeft} min left` : "expiring now"}`}
+            </p>
           </div>
-          <div className="rounded-lg border border-background-200 bg-background-50 p-4 md:p-5">
+          <div className="sm:rounded-lg sm:border sm:border-background-200 sm:bg-background-50 sm:p-5">
             <Stepper steps={steps} current={current} />
           </div>
-          <div className="mt-4 rounded-lg border border-background-200 bg-background-50 p-5 md:p-6">{stage}</div>
+          <div className="mt-4 rounded-lg border border-background-200 bg-background-50 p-4 sm:p-6">{stage}</div>
           {["SELFIE_REQUIRED", "LIVENESS_REQUIRED", "NFC_REQUIRED", "PROCESSING"].includes(session.status) && (
             <div className="mt-4">
               <ApplicantGovernmentVerification credential={credential} sessionId={sessionId} version={session.version} />

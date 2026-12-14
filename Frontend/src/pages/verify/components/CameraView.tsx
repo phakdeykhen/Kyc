@@ -17,8 +17,9 @@ interface CameraViewProps {
 export default function CameraView({ videoRef, state, shape, hint, good = false, overlay, children }: CameraViewProps) {
   const face = shape === "face";
   return (
-    <div className="relative overflow-hidden rounded-xl border border-background-300 bg-foreground-950">
-      <div className="relative flex min-h-[320px] items-center justify-center md:min-h-[420px]">
+    <div className={`relative overflow-hidden rounded-xl border border-background-300 bg-foreground-950 ${face ? "mx-auto w-full max-w-md" : ""}`}>
+      {/* Height follows the screen, so the hint and the buttons below stay visible without scrolling. */}
+      <div className="relative flex h-[min(52vh,420px)] min-h-[260px] items-center justify-center">
         <video ref={videoRef} playsInline muted
                className={`absolute inset-0 h-full w-full object-cover ${face ? "-scale-x-100" : ""} ${state === "live" ? "opacity-100" : "opacity-0"}`} />
         {state !== "live" && (

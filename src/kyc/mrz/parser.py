@@ -144,8 +144,12 @@ def assemble(candidates: list[str], today: date | None = None) -> tuple[str, tup
     digits and are selected independently, so unrelated OCR text cannot cause cubic work.
     Cross-pass readings may appear out of order. Only trailing filler is restored.
     """
-    lines = list(dict.fromkeys(clean_line(line) for text in candidates for line in text.splitlines()))
-    lines = [line for line in lines if len(line) >= 20]
+    # Every reading counts for the name vote; identical readings from several passes are agreement,
+    # not duplicates. Only the checksum search below works on unique lines.
+    readings = [line for line in (clean_line(line) for text in candidates for line in text.splitlines())
+                if len(line) >= 20]
+    occurrences = Counter(readings)
+    lines = list(occurrences)
     best = None
     for name, (count, width) in FORMATS.items():
         name_position = 2 if name == "TD1" else 0
@@ -191,7 +195,14 @@ def assemble(candidates: list[str], today: date | None = None) -> tuple[str, tup
 
         # Names carry no check digit: the reading most OCR passes agree on (after filler cleanup) is
         # the best evidence, e.g. two passes "SOK<<SOPHEA" outvote one "SOK<<SOPHEA<K".
-        votes = Counter(cleaned_name(fit) for fit in pools[name_position])
+        # Count each kept name reading once per OCR pass that produced it, so several identical
+        # "KHEN<<PHAKDEY" passes outvote assorted one-off misreads such as "KHEN<<SPHAKDEY…L".
+        votes = Counter()
+        kept_names = {(kept[0], kept[1]) for kept in pools[name_position]}
+        for raw, seen in occurrences.items():
+            fit = _fit(raw, width, True)
+            if fit is not None and (fit[0], fit[1]) in kept_names:
+                votes[cleaned_name(fit)] += seen
 
         def name_quality(fit):
             name_field = fit[0] if name == "TD1" else fit[0][5:]

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import AppHeader from "@/components/feature/AppHeader";
-import SiteFooter from "@/components/feature/SiteFooter";
+import StaffFooter from "@/components/feature/StaffFooter";
 import ApiKeyGate from "@/components/feature/ApiKeyGate";
 import ApiKeysPanel from "@/pages/developers/components/ApiKeysPanel";
 import WebhooksPanel from "@/pages/developers/components/WebhooksPanel";
@@ -39,7 +39,7 @@ export default function DevelopersPage() {
           </ApiKeyGate>
         </div>
       </main>
-      <SiteFooter />
+      <StaffFooter />
     </div>
   );
 }

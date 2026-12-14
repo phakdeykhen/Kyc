@@ -41,13 +41,15 @@ FLAG_PENALTY = {"MIXED_DIGIT_SCRIPTS": 0.6, "FUZZY_LABEL": 0.9, "AMBIGUOUS_CANDI
                 "FIELD_UNCERTAIN": 0.8, "OCR_NOISE_DETECTED": 0.5, "KHMER_ORDERING_UNCERTAIN": 0.6}
 # Cambodian cards print Khmer numerals; numeric words get a second read restricted to them.
 KHMER_NUMERIC_REFINEMENT = NumericRefinement(languages=("script/Khmer",), alphabet=khmer.KHMER_DIGITS + "./")
-NORMALIZERS = {"khmer": khmer.khmer_text, "date": khmer.parse_date_any, "sex": khmer.parse_sex,
+NORMALIZERS = {"khmer": khmer.khmer_text, "date": khmer.parse_date_any, "sex": khmer.parse_sex, "height": khmer.parse_height,
                "latin": khmer.latin_name, "text": khmer.plain_text,
                "kh_place": kh_gazetteer.place_text, "kh_address": kh_gazetteer.address_text}
 # A place matched to a consistent official chain (province → district → commune [→ village]) is
 # trusted at this level even when the OCR passes disagreed: the gazetteer, not the vote, settles it.
 PLACE_VERIFIED_CONFIDENCE = 0.9
 KHMER_SCRIPT_NORMALIZERS = {"khmer", "kh_place", "kh_address"}
+# Below this OCR confidence a printed Latin name is replaced by the name of a valid MRZ.
+WEAK_VISUAL_NAME = 0.5
 PLACE_RELIEVED_FLAGS = {"FIELD_UNCERTAIN", "OCR_NOISE_DETECTED", "KHMER_ORDERING_UNCERTAIN"}
 CANONICAL = set(IdentityDocument.model_fields) - {"fields"}
 
@@ -502,7 +504,11 @@ class KhmerLabelAdapter:
             candidates["issuing_state"] = (parsed.issuing_state.replace("<", "") or None, None)
         for name, (value, digit) in candidates.items():
             existing = next((item for item in fields if item.field == name), None)
-            if value is None or (existing is not None and existing.normalized_value):
+            # A Latin name the OCR itself doubts (e.g. "ANN EAC EE" at 0.22 for "KHEN PHAKDEY") yields to a
+            # valid MRZ; the visual reading is kept as <name>_visual for reviewers and MRZ_CONSISTENCY.
+            weak_visual = (existing is not None and name in ("full_name", "surname", "given_names")
+                           and existing.source == "OCR" and existing.confidence < WEAK_VISUAL_NAME)
+            if value is None or (existing is not None and existing.normalized_value and not weak_visual):
                 continue
             trusted = parsed.check_digits.get(digit, {}).get("valid") if digit else (
                 parsed.mrz_valid or mrz_parser._fields_verified(parsed))

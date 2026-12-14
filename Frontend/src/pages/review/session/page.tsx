@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import AppHeader from "@/components/feature/AppHeader";
-import SiteFooter from "@/components/feature/SiteFooter";
+import StaffFooter from "@/components/feature/StaffFooter";
 import GovernmentVerificationPanel from "@/components/feature/GovernmentVerificationPanel";
 import StatusBadge from "@/components/base/StatusBadge";
 import SignalList from "@/pages/review/components/SignalList";
@@ -194,7 +194,7 @@ export default function ReviewSessionPage() {
         onConfirm={decide}
       />
 
-      <SiteFooter />
+      <StaffFooter />
     </div>
   );
 }

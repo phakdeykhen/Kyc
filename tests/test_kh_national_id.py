@@ -44,6 +44,13 @@ class KhmerNormalizationTests(unittest.TestCase):
         self.assertIn("MIXED_DIGIT_SCRIPTS", result.flags)
         self.assertEqual(result.value, "9990-03-15")  # converted literally, never "corrected"
 
+    def test_height_in_khmer_digits_is_read_in_centimetres(self):
+        self.assertEqual(khmer.parse_height("១៦៥ ស.ម").value, "165 cm")
+        self.assertEqual(khmer.parse_height("158 សាម").value, "158 cm")
+        # A misread with an extra digit is left for a reviewer, not guessed.
+        self.assertIsNone(khmer.parse_height("១៧១០ សម").value)
+        self.assertIsNone(khmer.parse_height("ឆ្នាំង").value)
+
     def test_sex_names_and_invisible_characters(self):
         self.assertEqual(khmer.parse_sex("ប្រុស").value, "M")
         self.assertEqual(khmer.parse_sex("ស្រី").value, "F")
