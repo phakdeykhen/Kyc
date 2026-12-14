@@ -10,27 +10,12 @@ import { useReviewer } from "@/auth/useStaffAuth";
 import { documentLabel } from "@/lib/catalog";
 import { applicantLink } from "@/pages/verify/applicantLink";
 
-// What staff actually send. Other document types stay available to partner systems through the API.
-const DOCUMENTS: { type: DocumentTypeCode; country: string; label: string; note: string; icon: string }[] = [
-  { type: "KH_NATIONAL_ID", country: "KH", label: "Cambodia National ID", note: "Front and back of the card", icon: "ri-bank-card-line" },
-  { type: "KH_PASSPORT", country: "KH", label: "Cambodia Passport", note: "Photo page", icon: "ri-book-2-line" },
-];
-
-const CHECKS: { level: VerificationLevel; label: string; note: string }[] = [
-  { level: "DOCUMENT_FACE_LIVENESS", label: "ID card + selfie + live face", note: "Recommended. About 2 minutes." },
-  { level: "DOCUMENT_FACE", label: "ID card + selfie", note: "No head movement step." },
-  { level: "DOCUMENT_ONLY", label: "ID card only", note: "No face check." },
-];
-
-const option = (active: boolean) =>
-  `flex w-full items-start gap-3 rounded-lg border p-4 text-left transition-colors ${active ? "border-primary-400 bg-primary-50" : "border-background-200 hover:bg-background-100"}`;
-const radio = (active: boolean) =>
-  `mt-0.5 shrink-0 text-lg leading-none ${active ? "ri-radio-button-fill text-primary-600" : "ri-checkbox-blank-circle-line text-foreground-300"}`;
+// Staff verifications are always the same: Cambodian National ID, with selfie and live face (head movement).
+const DOCUMENT_TYPE: DocumentTypeCode = "KH_NATIONAL_ID";
+const LEVEL: VerificationLevel = "DOCUMENT_FACE_LIVENESS";
 
 export default function NewVerification() {
   const { credential, profile, signOut } = useReviewer();
-  const [documentType, setDocumentType] = useState<DocumentTypeCode>("KH_NATIONAL_ID");
-  const [level, setLevel] = useState<VerificationLevel>("DOCUMENT_FACE_LIVENESS");
   const [reference, setReference] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -43,12 +28,11 @@ export default function NewVerification() {
       setError("Enter an employee ID or reference, so you can find this verification later.");
       return;
     }
-    const document = DOCUMENTS.find((item) => item.type === documentType)!;
     setBusy(true);
     setError("");
     try {
       const result = await reviewApi.createLink(credential, {
-        user_id: reference.trim(), country: document.country, expected_document_type: document.type, verification_level: level,
+        user_id: reference.trim(), country: "KH", expected_document_type: DOCUMENT_TYPE, verification_level: LEVEL,
       });
       setCreated({ session: result.session, link: applicantLink(result.session.session_id, credential.organizationId, result.client_token) });
     } catch (caught) {
@@ -95,37 +79,13 @@ export default function NewVerification() {
                   <p className="mt-1.5 font-label text-xs text-foreground-500">Use an ID from your own system, not the person's name.</p>
                 </fieldset>
 
-                <fieldset>
-                  <legend className="font-heading text-sm font-semibold text-foreground-950">Document</legend>
-                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {DOCUMENTS.map((item) => (
-                      <button key={item.type} type="button" onClick={() => setDocumentType(item.type)} className={option(documentType === item.type)}
-                              aria-pressed={documentType === item.type}>
-                        <i className={radio(documentType === item.type)} aria-hidden="true"></i>
-                        <span>
-                          <span className="block font-label text-sm font-medium text-foreground-950">{item.label}</span>
-                          <span className="block font-label text-xs text-foreground-500">{item.note}</span>
-                        </span>
-                      </button>
-                    ))}
+                <div className="flex items-start gap-3 rounded-lg border border-background-200 p-4">
+                  <i className="ri-bank-card-line mt-0.5 text-lg leading-none text-primary-600" aria-hidden="true"></i>
+                  <div>
+                    <div className="font-label text-sm font-medium text-foreground-950">Cambodia National ID · ID card + selfie + live face</div>
+                    <div className="mt-0.5 font-label text-xs text-foreground-500">The person photographs both sides of the card, takes a selfie and turns their head. About 2 minutes.</div>
                   </div>
-                </fieldset>
-
-                <fieldset>
-                  <legend className="font-heading text-sm font-semibold text-foreground-950">Checks</legend>
-                  <div className="mt-2 flex flex-col gap-2">
-                    {CHECKS.map((item) => (
-                      <button key={item.level} type="button" onClick={() => setLevel(item.level)} className={option(level === item.level)}
-                              aria-pressed={level === item.level}>
-                        <i className={radio(level === item.level)} aria-hidden="true"></i>
-                        <span>
-                          <span className="block font-label text-sm font-medium text-foreground-950">{item.label}</span>
-                          <span className="block font-label text-xs text-foreground-500">{item.note}</span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
+                </div>
 
                 {error && <p role="alert" className="rounded-md border border-accent-200 bg-accent-50 px-4 py-3 font-label text-sm text-accent-800">{error}</p>}
 
