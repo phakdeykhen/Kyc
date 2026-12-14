@@ -11,3 +11,13 @@ htmlcov/
 prototypes/local-review/data/
 .DS_Store
 var/
+
+# Local OCR training data and source archives: large, and not ours to redistribute.
+/cropped_images/
+/Fonts Khmer*.rar
+/Locatekh/
+/Locatekh.zip
+/khmer-text-image-data.zip
+/Fonts/
+/khdata/
+/Fonts.zip

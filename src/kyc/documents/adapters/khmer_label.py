@@ -15,7 +15,7 @@ from datetime import date
 from difflib import SequenceMatcher
 import re
 
-from kyc.documents import kh_gazetteer, khmer
+from kyc.documents import kh_gazetteer, kh_name_match, khmer
 from kyc.documents.refine import NumericRefinement
 from kyc.domain.enums import CheckResult, DocumentType
 from kyc.domain.identity import DocumentClassification, IdentityDocument, OCRField, OCRLine
@@ -663,7 +663,29 @@ class KhmerLabelAdapter:
                 CheckResult.REVIEW if mismatches else CheckResult.PASS if compared else CheckResult.NOT_APPLICABLE,
                 reasons,
                 check_type="MRZ_CONSISTENCY", details={"field_consistency": consistency}))
+            name_check = self._khmer_name_check(document, parsed)
+            if name_check is not None:
+                checks.append(name_check)
         return checks
+
+    @staticmethod
+    def _khmer_name_check(document: IdentityDocument, parsed) -> CheckEvidence | None:
+        """Khmer name vs check-digit-valid MRZ name, by consonant skeleton. Evidence only: never edits a value."""
+        khmer_name = next((item.normalized_value for item in document.fields
+                           if item.field == "full_name_local" and item.normalized_value), None)
+        if not khmer_name or not parsed.mrz_valid:
+            return None
+        score = kh_name_match.name_consistency(khmer_name, parsed.surname, parsed.given_names)
+        if score is None:
+            return None
+        if score < kh_name_match.INCONSISTENT:
+            result, reason = CheckResult.REVIEW, "KHMER_NAME_MRZ_MISMATCH"
+        elif score >= kh_name_match.CONSISTENT:
+            result, reason = CheckResult.PASS, "KHMER_NAME_MRZ_CONSISTENT"
+        else:
+            result, reason = CheckResult.NOT_APPLICABLE, "KHMER_NAME_MRZ_INCONCLUSIVE"
+        return CheckEvidence(result, (reason,), check_type="KHMER_NAME_MRZ",
+                             details={"score": score, "method": "KH-NAME-SKELETON-2026.12.1"})
 
     def parse_mrz(self, text: str, today: date | None = None) -> CheckEvidence:
         layout = self.layout

@@ -6,7 +6,8 @@ from PIL import Image
 
 from kyc.domain.identity import OCRLine
 from kyc.mrz.reader import read_mrz_lines
-from tests.mrz_build import td3
+from kyc.mrz import parser as mrz_parser
+from tests.mrz_build import td1, td3
 
 
 class RegionOCR:
@@ -36,3 +37,41 @@ class MRZReaderTests(unittest.TestCase):
         ocr = RegionOCR([[line(first), line("PASSPORT")], [line(first.lower())], [line(second)], []])
         found = read_mrz_lines(ocr, Image.new("L", (1000, 700)), (0.0, 0.7, 1.0, 1.0))
         self.assertEqual([item.text for item in found], [first, second])
+
+
+class FallbackOCR(RegionOCR):
+    def __init__(self, passes, fallback=None):
+        super().__init__(passes)
+        self.mrz_fallback = fallback
+
+
+class MRZFallbackModelTests(unittest.TestCase):
+    """tessdata_best's English model reads '<' as K/L; the default model is tried when no MRZ validates."""
+
+    @staticmethod
+    def lines(texts):
+        return [OCRLine(text=text, confidence=0.9, bbox=(0.0, index / 3, 1.0, (index + 1) / 3)) for index, text in enumerate(texts)]
+
+    def test_default_model_is_read_when_the_first_gives_no_valid_mrz(self):
+        good = td1(surname="KHON", given="PISETH")
+        garbled = [good[0], good[1].replace("2", "Z"), "KHONKLKLPISETHKLKLKLKLKLKLKLKLKL"]
+        fallback = RegionOCR([self.lines(good), [], [], []])
+        ocr = FallbackOCR([self.lines(garbled), [], [], []], fallback)
+        found = read_mrz_lines(ocr, Image.new("L", (1000, 700)), (0.0, 0.62, 1.0, 1.0))
+        rescued = [line for line in found if "MRZ_DEFAULT_MODEL" in line.notes]
+        self.assertEqual([line.text for line in rescued], good[1:])  # line 1 was already read; deduplicated
+        self.assertTrue(mrz_parser.read([line.text for line in found]).mrz_valid)
+
+    def test_default_model_is_not_run_when_the_first_mrz_validates(self):
+        fallback = RegionOCR([])  # any call would raise StopIteration
+        ocr = FallbackOCR([self.lines(td1()), [], [], []], fallback)
+        found = read_mrz_lines(ocr, Image.new("L", (1000, 700)), (0.0, 0.62, 1.0, 1.0))
+        self.assertFalse(any("MRZ_DEFAULT_MODEL" in line.notes for line in found))
+        self.assertEqual(fallback.sizes, [])
+
+    def test_engine_offers_a_fallback_only_with_a_custom_model_folder(self):
+        from kyc.ocr.tesseract import TesseractOCREngine
+        self.assertIsNone(TesseractOCREngine().mrz_fallback)
+        fallback = TesseractOCREngine(tessdata_dir="/models/tessdata-best").mrz_fallback
+        self.assertIsNotNone(fallback)
+        self.assertIsNone(fallback.tessdata_dir)

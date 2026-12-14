@@ -31,6 +31,17 @@ class TesseractOCREngine:
         self.tessdata_dir = tessdata_dir
 
     @cached_property
+    def mrz_fallback(self) -> "TesseractOCREngine | None":
+        """The same engine on Tesseract's default models, for the MRZ only.
+
+        With OCR_TESSDATA_DIR set to tessdata_best, its English LSTM reads the MRZ '<' filler
+        as K/L runs, and the MRZ fails on most real cards. The default English model reads it.
+        """
+        if not self.tessdata_dir:
+            return None
+        return TesseractOCREngine(self.command, self.timeout, self.psm)
+
+    @cached_property
     def engine_version(self) -> str:
         output = self._run([self.command, "--version"], b"").splitlines()
         return output[0].strip() if output else "tesseract-unknown"
