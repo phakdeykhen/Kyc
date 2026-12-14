@@ -7,7 +7,7 @@ interface ProcessingStageProps {
   onRefresh: () => void;
 }
 
-const SLOW_AFTER_MS = 20_000;
+const SLOW_AFTER_MS = 90_000;
 
 /** Waiting while the server works. The page polls the session on its own; this only reassures. */
 export default function ProcessingStage({ status, onRefresh }: ProcessingStageProps) {
@@ -26,7 +26,7 @@ export default function ProcessingStage({ status, onRefresh }: ProcessingStagePr
         {reading ? "Checking your ID card…" : "Finishing up…"}
       </h2>
       <p className="max-w-sm font-label text-sm text-foreground-600">
-        {reading ? "This takes a few seconds. Keep this page open." : "Almost done. Keep this page open."}
+        {reading ? "This usually takes under a minute. Keep this page open." : "Almost done. Keep this page open."}
       </p>
       {slow && (
         <button type="button" onClick={onRefresh}

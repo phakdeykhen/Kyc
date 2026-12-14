@@ -134,7 +134,12 @@ class DocumentProcessor:
         prepared_images = {}
         located: dict[str, bool] = {}
         barcodes: dict[str, list] = {}
-        for side in sides:
+        front_settled = False
+        for index, side in enumerate(sides):
+            # When the first upload is already a recognised front with a check-digit-valid MRZ, the other side
+            # (a Khmer ID's flag side) gets one reading pass instead of four: it has no identity text, and those
+            # passes took ~40% of the OCR time on the shared 2-vCPU server. A swapped upload still gets them all.
+            light = index > 0 and front_settled
             image = images[side]
             data = self.store.get(image.encrypted_object_ref, record.organization_id, record.id, image.id)
             capture = decode_capture(data, max_bytes=len(data), max_pixels=self.max_pixels)
@@ -150,22 +155,28 @@ class DocumentProcessor:
                 languages = layout.ocr_languages  # e.g. Latin-script foreign documents need no Khmer model
             read = (self.ocr.read_region(prepared, viz, languages) if viz and hasattr(self.ocr, "read_region")
                     else self.ocr.read_lines(prepared, languages))
-            if layout and layout.khmer_field_regions and viz and hasattr(self.ocr, "read_region"):
+            if not light and layout and layout.khmer_field_regions and viz and hasattr(self.ocr, "read_region"):
                 # Sparse text localization recovers rows that security patterns hide from block segmentation.
                 seen = {line.text for line in read}
                 read += [line for line in self.ocr.read_region(prepared, viz, languages, mode=11) if line.text not in seen]
                 read.sort(key=lambda line: (line.bbox[1], line.bbox[0]))
             refinement = getattr(adapter, "numeric_refinement", None)
-            if refinement and set(refinement.languages) <= self.ocr.available_languages():
+            if not light and refinement and set(refinement.languages) <= self.ocr.available_languages():
                 read = refine_numeric_words(self.ocr, prepared, read, refinement)
             region = layout.mrz_regions.get(side) if layout else None
             if layout and getattr(layout, "mrz_on_front", False):
                 # Either upload may be the MRZ side, so both get the MRZ pass (Phase 18 real-card test).
                 region = layout.mrz_regions.get("FRONT")
-            if region and hasattr(self.ocr, "read_region"):
+            if not light and region and hasattr(self.ocr, "read_region"):
                 # Dedicated MRZ pass: ICAO alphabet only, so '<' fillers survive.
                 read = read + read_mrz_lines(self.ocr, prepared, region)
             lines[side] = read
+            if index == 0 and layout and getattr(layout, "mrz_on_front", False):
+                first = adapter.classify(read, side)
+                mrz_reads = [line.text for line in read if "MRZ_PASS" in line.notes]
+                parsed = mrz_parser.read(mrz_reads) if mrz_reads else None
+                front_settled = (first.document_side == side and first.confidence >= adapter.policy.accept_classification
+                                 and parsed is not None and parsed.mrz_valid)
 
         capture_sides = {side: side for side in sides}
         classifications = {side: adapter.classify(lines[side], side) for side in sides}

@@ -10,7 +10,6 @@ import {
   Globe,
   LockKeyhole,
   Menu,
-  QrCode,
   Search,
   ShieldCheck,
   Sparkles,
@@ -243,7 +242,6 @@ const faqList = [
 export default function HomePage() {
   const { reviewer } = useStaffAuth();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [qrModalOpen, setQrModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [activeTelemetryTab, setActiveTelemetryTab] = useState<"stream" | "ocr" | "biometrics">("stream");
@@ -304,23 +302,9 @@ export default function HomePage() {
             >
               {reviewer ? "Console" : "Log in"}
             </Link>
-            <Link
-              to="/verify/new"
-              className="okx-pill-btn okx-pill-btn-white"
-            >
-              Sign up
+            <Link to="/demo" className="okx-pill-btn okx-pill-btn-white">
+              Book a demo
             </Link>
-            
-            {/* Download / QR demo toggle button */}
-            <button
-              type="button"
-              className="okx-icon-btn"
-              title="Scan to test mobile demo"
-              aria-label="Open mobile QR code"
-              onClick={() => setQrModalOpen(true)}
-            >
-              <QrCode size={18} />
-            </button>
 
             {/* Language / Region pill */}
             <div className="okx-lang-selector" title="Language: English / USD">
@@ -384,26 +368,9 @@ export default function HomePage() {
             </p>
 
             <div className="okx-hero-cta-row">
-              <Link to="/verify/new" className="okx-pill-btn okx-pill-btn-white okx-pill-btn-lg">
-                Sign up
+              <Link to="/demo" className="okx-pill-btn okx-pill-btn-white okx-pill-btn-lg">
+                Book a demo
               </Link>
-              <button
-                type="button"
-                className="okx-pill-btn okx-pill-btn-dark okx-pill-btn-lg"
-                onClick={() => setQrModalOpen(true)}
-              >
-                <QrCode size={18} />
-                <span>Download app</span>
-              </button>
-            </div>
-
-            {/* Partners Logo Row (OKX Sponsor banner) */}
-            <div className="okx-partners-row">
-              <img
-                src="/assets/okx/partners.png"
-                alt="Tribeca Festival, McLaren Formula 1 Team, Manchester City"
-                className="okx-partners-img"
-              />
             </div>
           </div>
 
@@ -667,47 +634,6 @@ export default function HomePage() {
       {/* ========================================================= */}
       <SiteFooter />
 
-      {/* ========================================================= */}
-      {/* Mobile Demo / App Download QR Modal                       */}
-      {/* ========================================================= */}
-      {qrModalOpen && (
-        <div className="okx-modal-backdrop" role="dialog" aria-modal="true">
-          <div className="okx-modal-card">
-            <div className="okx-modal-header">
-              <h3>Scan to test on mobile</h3>
-              <button
-                type="button"
-                className="okx-modal-close"
-                aria-label="Close modal"
-                onClick={() => setQrModalOpen(false)}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="okx-modal-body">
-              <div className="modal-qr-frame">
-                <img
-                  src="/assets/okx/qr_code.png"
-                  alt="QR code to test mobile KYC session"
-                  className="modal-qr-img"
-                />
-              </div>
-              <p className="modal-qr-instructions">
-                Open your smartphone camera or QR scanner. Experience guided Cambodian ID capture and active 3D face liveness in real time.
-              </p>
-              <div className="modal-actions">
-                <Link
-                  to="/verify/new"
-                  className="okx-pill-btn okx-pill-btn-white w-full"
-                  onClick={() => setQrModalOpen(false)}
-                >
-                  Create Web Session Instead
-                </Link>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

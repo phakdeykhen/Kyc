@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ChevronDown, Globe, LockKeyhole, QrCode } from "lucide-react";
+import { ChevronDown, Globe, LockKeyhole } from "lucide-react";
 import Brand from "./Brand";
 
 export default function SiteFooter() {
@@ -79,22 +79,12 @@ export default function SiteFooter() {
             </ul>
           </div>
 
-          {/* Column 5: Verify on the go (OKX Download App column) */}
+          {/* Column 5: demo request */}
           <div className="footer-col footer-qr-col">
-            <h4>Verify on the go with Verix</h4>
-            <Link to="/verify/new" className="footer-pill-btn">
-              Register
+            <h4>See Verix KYC in action</h4>
+            <Link to="/demo" className="footer-pill-btn">
+              Book a demo
             </Link>
-            
-            <div className="footer-qr-wrapper">
-              <img
-                src="/assets/okx/qr_code.png"
-                alt="Scan to verify with Verix mobile"
-                className="footer-qr-img"
-                loading="lazy"
-              />
-              <span className="footer-qr-caption">Scan to test on mobile</span>
-            </div>
           </div>
         </div>
 
