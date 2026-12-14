@@ -57,7 +57,7 @@ def evaluate(model_dir: str, images: list[Path], predictions: dict | None = None
     with ThreadPoolExecutor(os.cpu_count() or 4) as pool:
         results = list(pool.map(score, images))
     report = {}
-    for group in ("real", "syn"):
+    for group in sorted({row[0] for row in results}):
         rows = [row for row in results if row[0] == group]
         if rows:
             report[group] = {"lines": len(rows), "cer": round(100 * sum(r[1] for r in rows) / sum(r[2] for r in rows), 2),
@@ -70,10 +70,11 @@ def main():
     parser.add_argument("--model", action="append", default=[], help="name=folder containing khm.traineddata")
     parser.add_argument("--predictions", action="append", default=[],
                         help="name=file.json of {image stem: text} from another engine (e.g. scripts/netra_predict.py)")
+    parser.add_argument("--test-dir", type=Path, default=TEST_DIR, help="folder of NAME.png + NAME.gt.txt lines")
     parser.add_argument("--limit", type=int, default=0, help="score only the first N test lines (quick check)")
     parser.add_argument("--output", type=Path, default=ROOT / "var" / "ocr-train" / "eval.json")
     args = parser.parse_args()
-    images = sorted(TEST_DIR.glob("*.png"))
+    images = sorted(args.test_dir.glob("*.png"))
     if args.limit:
         images = images[:args.limit]
     results = {}
@@ -86,7 +87,7 @@ def main():
     print(f"{'model':12} {'set':5} {'lines':>6} {'CER %':>7} {'exact %':>8}")
     for name, groups in results.items():
         for group, row in groups.items():
-            label = "book" if group == "real" else "card"
+            label = {"real": "book", "syn": "card"}.get(group, group)
             print(f"{name:12} {label:5} {row['lines']:6} {row['cer']:7.2f} {row['exact']:8.1f}")
     args.output.write_text(json.dumps(results, indent=2))
 

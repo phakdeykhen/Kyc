@@ -124,7 +124,7 @@ def khmer_number(value: int, width: int = 0) -> str:
     return str(value).zfill(width).translate(str.maketrans("0123456789", KHMER_DIGITS))
 
 
-def synthetic_texts(count: int, rng: random.Random) -> list[tuple[str, str]]:
+def synthetic_texts(count: int, rng: random.Random, name_weight: int = 2) -> list[tuple[str, str]]:
     """(text, kind) lines like the card's: places, addresses, birth/sex/height row, validity, names."""
     data = kh_gazetteer.load()
     province = {unit.code: unit for unit in data.units["province"]}
@@ -134,7 +134,7 @@ def synthetic_texts(count: int, rng: random.Random) -> list[tuple[str, str]]:
     villages = [unit for unit in data.units["village"] if unit.parent in commune and commune[unit.parent].parent in district]
     texts = []
     for _ in range(count):
-        kind = rng.choices(("place", "address", "address_house", "birth", "validity", "name"), (3, 3, 2, 1, 1, 2))[0]
+        kind = rng.choices(("place", "address", "address_house", "birth", "validity", "name"), (3, 3, 2, 1, 1, name_weight))[0]
         village = rng.choice(villages)
         c = commune[village.parent]
         d = district[c.parent]
@@ -208,7 +208,23 @@ def prepare(args):
         save(lines_dir, f"real_{identifier}", image, label)
         if rng.random() < args.degraded_share:
             save(lines_dir, f"deg_{identifier}", degrade(image, rng), label)
-    synthetic = [item for item in synthetic_texts(args.synthetic, rng) if encodable(item[0], charset)]
+    for extra in args.extra_lines:
+        # More labelled lines (train only); their own held-out lines live in a separate test folder.
+        extra_dir = Path(extra)
+        with (extra_dir / "labels.csv").open(encoding="utf-8-sig", newline="") as handle:
+            extra_rows = [(row[0], clean_label(row[1])) for row in csv.reader(handle)][1:]
+        added = 0
+        for identifier, label in extra_rows:
+            if label in seen or not encodable(label, charset) or not (extra_dir / f"{identifier}.jpg").exists():
+                continue
+            seen.add(label)
+            image = Image.open(extra_dir / f"{identifier}.jpg")
+            save(lines_dir, f"xtra_{extra_dir.name}_{identifier}", image, label)
+            if rng.random() < args.degraded_share:
+                save(lines_dir, f"xdeg_{extra_dir.name}_{identifier}", degrade(image, rng), label)
+            added += 1
+        print(f"extra lines from {extra_dir}: {len(extra_rows)} → added {added}")
+    synthetic = [item for item in synthetic_texts(args.synthetic, rng, args.name_weight) if encodable(item[0], charset)]
     for index, (text, kind) in enumerate(synthetic):
         save(lines_dir, f"syn_{kind}_{index}", render(text, kind, rng), text)
     # A small synthetic test set measures card-like text separately from book text.
@@ -276,7 +292,10 @@ def main():
     stages = parser.add_subparsers(dest="stage", required=True)
     stage = stages.add_parser("prepare")
     stage.add_argument("--lines", required=True, help="folder with <id>.jpg line images and labels.csv (,label)")
+    stage.add_argument("--extra-lines", action="append", default=[],
+                       help="more folders like --lines, used for training only (repeatable)")
     stage.add_argument("--synthetic", type=int, default=12000)
+    stage.add_argument("--name-weight", type=int, default=2, help="share of name-style synthetic lines (vs 3 for places)")
     stage.add_argument("--degraded-share", type=float, default=0.35)
     stages.add_parser("lstmf")
     stage = stages.add_parser("train")

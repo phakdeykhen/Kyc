@@ -82,9 +82,13 @@ def main():
                 value, expected = comparable(value), comparable(expected)
                 fields[item.field].update({"exact_match": value == expected,
                     "cer": round(edit_distance(value, expected) / max(1, len(expected)), 4)})
+        checks = adapter.validate_fields(doc, date.today())
+        name_mrz = next((check for check in checks if check.check_type == "KHMER_NAME_MRZ"), None)
         samples.append({"sample": path.name, "classification": classification.document_side,
                         "located": located, "seconds": round(time.monotonic() - started, 2), "fields": fields,
-                        "review_reasons": [reason for check in adapter.validate_fields(doc, date.today())
+                        "name_mrz": {"result": name_mrz.result.value, "score": name_mrz.details.get("score")}
+                                    if name_mrz else None,
+                        "review_reasons": [reason for check in checks
                                            for reason in check.reason_codes if check.result.value == "REVIEW"]})
     report = {"adapter": adapter.version, "engine": ocr.engine_version, "tessdata_dir": args.tessdata_dir,
               "human_ground_truth_provided": bool(truth), "samples": samples}
