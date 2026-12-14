@@ -32,4 +32,4 @@ dependencies = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-kyc = ["web/capture/*", "web/review/*", "web/hosted/*"]
+kyc = ["web/capture/*", "web/review/*", "web/hosted/*", "documents/data/kh_admin/*.csv"]

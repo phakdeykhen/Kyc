@@ -15,7 +15,7 @@ from datetime import date
 from difflib import SequenceMatcher
 import re
 
-from kyc.documents import khmer
+from kyc.documents import kh_gazetteer, khmer
 from kyc.documents.refine import NumericRefinement
 from kyc.domain.enums import CheckResult, DocumentType
 from kyc.domain.identity import DocumentClassification, IdentityDocument, OCRField, OCRLine
@@ -42,7 +42,13 @@ FLAG_PENALTY = {"MIXED_DIGIT_SCRIPTS": 0.6, "FUZZY_LABEL": 0.9, "AMBIGUOUS_CANDI
 # Cambodian cards print Khmer numerals; numeric words get a second read restricted to them.
 KHMER_NUMERIC_REFINEMENT = NumericRefinement(languages=("script/Khmer",), alphabet=khmer.KHMER_DIGITS + "./")
 NORMALIZERS = {"khmer": khmer.khmer_text, "date": khmer.parse_date_any, "sex": khmer.parse_sex,
-               "latin": khmer.latin_name, "text": khmer.plain_text}
+               "latin": khmer.latin_name, "text": khmer.plain_text,
+               "kh_place": kh_gazetteer.place_text, "kh_address": kh_gazetteer.address_text}
+# A place matched to a consistent official chain (province → district → commune [→ village]) is
+# trusted at this level even when the OCR passes disagreed: the gazetteer, not the vote, settles it.
+PLACE_VERIFIED_CONFIDENCE = 0.9
+KHMER_SCRIPT_NORMALIZERS = {"khmer", "kh_place", "kh_address"}
+PLACE_RELIEVED_FLAGS = {"FIELD_UNCERTAIN", "OCR_NOISE_DETECTED", "KHMER_ORDERING_UNCERTAIN"}
 CANONICAL = set(IdentityDocument.model_fields) - {"fields"}
 
 
@@ -231,8 +237,14 @@ class KhmerLabelAdapter:
         # Only notes from the words that make up this value apply to it.
         notes = tuple(note for word in (line.words if line else ()) if raw and word.text in raw
                       for note in word.notes if note in FLAG_PENALTY)
-        flags = tuple(dict.fromkeys(normalized.flags + extra_flags + notes))
+        inherited = extra_flags + notes
         confidence = line.confidence if line else 0.0
+        if "KH_PLACE_VERIFIED" in normalized.flags:
+            # Flags from the raw reading no longer describe the official value; the normalizer
+            # re-checked the final text and reports its own noise/ordering flags.
+            inherited = tuple(flag for flag in inherited if flag not in PLACE_RELIEVED_FLAGS)
+            confidence = max(confidence, PLACE_VERIFIED_CONFIDENCE)
+        flags = tuple(dict.fromkeys(normalized.flags + inherited))
         for flag in flags:
             confidence *= FLAG_PENALTY.get(flag, 1.0)
         if normalized.value is None:
@@ -273,7 +285,8 @@ class KhmerLabelAdapter:
     def _labelled_occurrences(self, lines: list[OCRLine]) -> dict[str, list[tuple[str, OCRLine, tuple[str, ...]]]]:
         found: dict[str, list[tuple[str, OCRLine, tuple[str, ...]]]] = {}
         # Latin text below a Khmer-script label is the next field (often the Latin name), not its value.
-        khmer_labels = {label for label, _, normalizer in self.layout.text_fields if normalizer == "khmer"}
+        khmer_labels = {label for label, _, normalizer in self.layout.text_fields
+                        if normalizer in KHMER_SCRIPT_NORMALIZERS}
         located = [self._marks(line) for line in lines]
         label_lines = {index for index, marks in enumerate(located) if marks}
         for index, marks in enumerate(located):
