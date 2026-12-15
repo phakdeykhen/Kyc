@@ -49,6 +49,8 @@ from kyc.face_identity.service import FaceIdentityService
 from kyc.integrations.routes import router as integration_router
 from kyc.integrations.face import router as integration_face_router
 from kyc.partners.admin_routes import router as partner_admin_router
+from kyc.partners.keys_routes import router as partner_keys_router
+from kyc.partners.playground_routes import router as partner_playground_router
 from kyc.partners.routes import router as partner_router
 
 UPLOAD_PATH = re.compile(r"^/v1/kyc/[^/]+/documents(/front|/back)?$")
@@ -343,6 +345,8 @@ def create_app(settings: Settings | None = None, database_engine: sa.Engine | No
     application.include_router(integration_router)
     application.include_router(integration_face_router)
     application.include_router(partner_router)
+    application.include_router(partner_keys_router)
+    application.include_router(partner_playground_router)
     application.include_router(partner_admin_router)
     @application.get("/verify/{session_id}", include_in_schema=False)
     def hosted_verification(session_id: str):

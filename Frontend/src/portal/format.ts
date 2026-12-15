@@ -24,3 +24,7 @@ export const percent = (value: number | null | undefined) => (value === null || 
 export const money = (cents: number, currency = "USD") =>
   (cents / 100).toLocaleString(undefined, { style: "currency", currency });
 export const humanize = (value: string) => value.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+
+export const LANGUAGE_LABELS: Record<string, string> = {
+  curl: "cURL", javascript: "JavaScript", node: "Node.js", python: "Python", php: "PHP / Laravel",
+};

@@ -76,6 +76,45 @@ Migration `0015_partner_portal` adds the partner tables (`partners`, `partner_ap
 * The UI shows the selected environment in the top bar (selector, badge and a colored strip)
   and never mixes data across environments.
 
+## Phase 3 — API keys and developer documentation
+
+* `GET/POST /api/partner/api-keys`, `POST /api/partner/api-keys/{id}/rotate`,
+  `DELETE /api/partner/api-keys/{id}`, `GET /api/partner/api-keys/scopes`.
+* Partner keys are ordinary `api_keys` rows in the environment's organization, so the existing
+  hashing, scopes, per-key rate limits and CIDR allow-lists apply. Sandbox keys start with
+  `kyc_test_`, live keys with `kyc_live_`; an organization that belongs to a partner environment
+  refuses the other environment's prefix (`API_KEY_ENVIRONMENT_MISMATCH`).
+* The secret is returned once (create or rotate) and never stored or listed. Rotation keeps
+  name, scopes, networks and rate limit; the old key is revoked at once or expires after a grace
+  period of up to 72 hours. Every action is written to `partner_audit_logs`.
+* Production keys need `keys:manage_live` (owner/admin) and an approved Go Live (until then the
+  production environment does not exist and creation returns 409). Granting `results:identity`
+  or `data:erase` on a live key also needs `keys:manage_live`. A key's rate limit cannot exceed
+  the environment's per-minute quota, and keys must stay inside the company IP allow-list.
+* `GET /api/partner/documentation` is generated from the running app's OpenAPI schema. Only
+  `/v1` routes a partner key can call are listed; the scope of each route is read from its
+  `require(...)` dependency. Samples (cURL, JavaScript, Node.js, Python, PHP/Laravel) are
+  generated from the same schema. Capture endpoints show the browser sample with a session
+  client token, never an API key.
+
+## Phase 4 — Testing playground (sandbox only)
+
+* Test applicants: `GET/POST /api/partner/playground/applicants`, `PUT/DELETE …/{id}`,
+  `GET …/applicants/synthetic` (a random fictional person from ICAO's specimen state UTO).
+  Saving requires `synthetic_data_confirmed: true`.
+* Verification runs (`POST /api/partner/playground/runs`, kinds OCR, MRZ, FACE_MATCH, LIVENESS,
+  FULL) create a real KYC session in the partner's sandbox organization and return a session
+  client token. The partner captures it in the hosted flow (`/verify/{id}`, link or QR), so the
+  production OCR, MRZ, face match, liveness and risk engines produce the result. `GET …/runs`
+  and `GET …/runs/{id}` read the outcome from the session result (identity masked, never copied
+  into the run). Migration `0016_partner_playground` links runs to sessions.
+* NFC (`POST /api/partner/playground/nfc-simulations`) is **simulated** and labelled as such: a
+  synthetic ePassport chip is built from the test applicant, signed by a fictional test PKI
+  generated for that run, and checked by the real chip verifier (`kyc.nfc.verify`) against a
+  trust store holding only that fictional CSCA. Scenarios: GENUINE, TAMPERED_DATA,
+  UNTRUSTED_ISSUER, CLONED_CHIP, NO_ACTIVE_AUTHENTICATION. The server trust store is never used.
+  The chip builder moved from `tests/nfc_fixtures.py` to `kyc.nfc.simulator`.
+
 ## Running the portal locally
 
 1. Apply migrations and grants: `PYTHONPATH=src .venv/bin/python scripts/bootstrap_local.py`.
@@ -102,3 +141,8 @@ Migration `0015_partner_portal` adds the partner tables (`partners`, `partner_ap
 flags, sign-in, lockout, forged/cross-type cookies, TOTP (RFC 6238 vector, replay refusal),
 password change ending other sessions, superadmin approval/rejection, suspension, notifications
 and cross-partner isolation.
+
+`tests/test_partner_keys.py` covers key prefixes, show-once secrets, environment separation,
+IP restrictions, rotation with and without grace, revocation, roles, IDOR and the generated
+documentation. `tests/test_partner_playground.py` covers test applicants, real sandbox session
+runs, run completion from the session outcome, every NFC simulation scenario and isolation.

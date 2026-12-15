@@ -57,6 +57,9 @@ class Browser:
 
     get = lambda self, path, **kw: self.request(path, "GET", **kw)  # noqa: E731
     post = lambda self, path, body=None, **kw: self.request(path, "POST", body if body is not None else {}, **kw)  # noqa: E731
+    put = lambda self, path, body=None, **kw: self.request(path, "PUT", body if body is not None else {}, **kw)  # noqa: E731
+    patch = lambda self, path, body=None, **kw: self.request(path, "PATCH", body if body is not None else {}, **kw)  # noqa: E731
+    delete = lambda self, path, **kw: self.request(path, "DELETE", **kw)  # noqa: E731
 
 
 class PortalCase(unittest.IsolatedAsyncioTestCase):
@@ -113,3 +116,14 @@ class PortalCase(unittest.IsolatedAsyncioTestCase):
         code, decided, _ = await admin.post(f"/api/admin/applications/{application['id']}/approve", {"note": "Checked registry."})
         self.assertEqual(code, 200, decided)
         return browser, body
+
+    async def environment_org(self, browser: Browser, environment: str = "SANDBOX") -> str:
+        code, me, _ = await browser.get("/api/partner/auth/me")
+        self.assertEqual(code, 200, me)
+        return str(me["environments"][environment]["organization_id"])
+
+    async def sandbox_key(self, browser: Browser, **overrides) -> tuple[dict, str]:
+        body = {"environment": "SANDBOX", "name": "Backend server"} | overrides
+        code, created, _ = await browser.post("/api/partner/api-keys", body)
+        self.assertEqual(code, 201, created)
+        return created["key"], created["secret"]

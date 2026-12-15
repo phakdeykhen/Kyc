@@ -65,9 +65,9 @@ TABLE_PRIVILEGES: dict[str, frozenset[str]] = {name: frozenset(privileges.split(
     "partner_api_logs": "SELECT INSERT DELETE",       # DELETE: log retention
     "partner_usage": "SELECT INSERT UPDATE",
     "partner_quotas": "SELECT INSERT UPDATE",
-    "partner_test_applicants": "SELECT INSERT DELETE",
+    "partner_test_applicants": "SELECT INSERT UPDATE DELETE",
     "partner_test_documents": "SELECT INSERT DELETE",
-    "partner_test_verifications": "SELECT INSERT DELETE",
+    "partner_test_verifications": "SELECT INSERT UPDATE DELETE",
     "partner_go_live_requests": "SELECT INSERT UPDATE",
     "partner_subscriptions": "SELECT INSERT UPDATE",
     "partner_invoices": "SELECT INSERT UPDATE",
@@ -80,7 +80,7 @@ TABLE_PRIVILEGES: dict[str, frozenset[str]] = {name: frozenset(privileges.split(
 # Column-level UPDATE where the row is otherwise immutable for the API.
 COLUMN_UPDATES: dict[str, tuple[str, ...]] = {
     "verification_decisions": ("encrypted_fields",),
-    "api_keys": ("last_used_at", "revoked_at"),
+    "api_keys": ("last_used_at", "revoked_at", "expires_at"),
     "consents": ("revoked_at", "user_id"),            # Phase 17: revocation and pseudonymised erasure
     "organizations": ("active", "daily_session_quota"),  # partner suspension and quota changes
     "platform_admins": ("failed_logins", "locked_until", "last_login_at", "totp_secret_ciphertext",

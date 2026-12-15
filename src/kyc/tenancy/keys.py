@@ -10,6 +10,10 @@ import hashlib
 import secrets
 
 API_KEY_PREFIX = "kyc_"
+# Partner portal keys name their environment; a tenant refuses the other environment's keys.
+SANDBOX_KEY_PREFIX = "kyc_test_"
+LIVE_KEY_PREFIX = "kyc_live_"
+ENVIRONMENT_KEY_PREFIX = {"SANDBOX": SANDBOX_KEY_PREFIX, "PRODUCTION": LIVE_KEY_PREFIX}
 CLIENT_TOKEN_PREFIX = "kst_"
 MAX_CREDENTIAL_LENGTH = 200
 
@@ -45,4 +49,6 @@ def digest(token: str) -> str:
 
 def display_prefix(token: str) -> str:
     """Enough of the key to recognise it in a list, never enough to use it."""
+    if token.startswith((SANDBOX_KEY_PREFIX, LIVE_KEY_PREFIX)):
+        return token[:14]
     return token[:12]

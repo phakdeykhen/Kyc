@@ -268,3 +268,10 @@ def two_factor_disable(body: TwoFactorDisable, portal: PartnerPortal):
                   request=portal.request, target_type="user", target_id=user.id)
     return {"two_factor_enabled": False}
 
+
+
+@router.get("/documentation")
+def documentation(portal: PartnerPortal):
+    """Developer documentation for the endpoints this deployment serves to partner keys."""
+    from kyc.partners.docs import documentation as build
+    return build(portal.request.app, portal.request.app.state.settings)
