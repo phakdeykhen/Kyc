@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import sqlalchemy as sa  # noqa: E402
 
 from kyc.core.config import get_settings  # noqa: E402
+from kyc.db.partner_models import CATALOGUE_TABLES, PARTNER_TABLES, PLATFORM_TABLES  # noqa: E402
 from kyc.db.privileges import (API_ROLE, APPEND_ONLY, COLUMN_UPDATES, SECURITY_DEFINER_FUNCTIONS,
                                TABLE_PRIVILEGES)  # noqa: E402
 
@@ -72,16 +73,25 @@ def catalog_checks(db: sa.Connection, role: str = API_ROLE, schema: str = "publi
         WHERE n.nspname = :schema AND c.relkind IN ('r', 'p')
           AND c.relname <> 'alembic_version' ORDER BY c.relname"""), params).mappings().all()
     expected_scope = "{column} = NULLIF(current_setting('app.organization_id', true), '')::uuid"
+    platform = "current_setting('app.partner_scope', true) = 'platform'"
+    partner_scope = "({column} = NULLIF(current_setting('app.partner_id', true), '')::uuid OR " + platform + ")"
+
+    def expected(name: str) -> tuple[str, str]:
+        if name in PARTNER_TABLES or name == "portal_sessions":
+            return "partner_isolation", partner_scope.format(column="id" if name == "partners" else "partner_id")
+        if name in PLATFORM_TABLES:
+            return "partner_isolation", platform
+        return "tenant_isolation", expected_scope.format(column="id" if name == "organizations" else "organization_id")
+
     policies = {}
     for row in tables:
-        policies.setdefault(row["relname"], []).append(row)
+        if row["relname"] not in CATALOGUE_TABLES:  # role/permission catalogue: no partner data, read-only grant
+            policies.setdefault(row["relname"], []).append(row)
     weak = sorted(name for name, entries in policies.items() if len(entries) != 1 or any(
-        not (row["relrowsecurity"] and row["relforcerowsecurity"] and row["polname"] == "tenant_isolation"
+        not (row["relrowsecurity"] and row["relforcerowsecurity"] and row["polname"] == expected(name)[0]
              and row["polcmd"] == "*" and row["polpermissive"] and row["polroles"] == [0]
-             and _policy(row["using_expression"]) == _policy(expected_scope.format(
-                 column="id" if name == "organizations" else "organization_id"))
-             and _policy(row["check_expression"]) == _policy(expected_scope.format(
-                 column="id" if name == "organizations" else "organization_id")))
+             and _policy(row["using_expression"]) == _policy(expected(name)[1])
+             and _policy(row["check_expression"]) == _policy(expected(name)[1]))
         for row in entries))
     check("forced_rls_on_every_table", not weak, weak or None)
     check("rls_table_count", True, {"tables_with_forced_rls": len(policies) - len(weak)})

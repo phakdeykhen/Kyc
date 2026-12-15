@@ -10,7 +10,8 @@ API_ROLE = "kyc_app"
 # table → privileges. Comments say why a write is needed; anything append-only has no UPDATE/DELETE.
 TABLE_PRIVILEGES: dict[str, frozenset[str]] = {name: frozenset(privileges.split()) for name, privileges in {
     "alembic_version": "SELECT",                      # readiness check only
-    "organizations": "SELECT",                        # provisioned by scripts/manage_tenants.py
+    # Provisioned by scripts/manage_tenants.py, or by a superadmin approving a partner environment.
+    "organizations": "SELECT INSERT",                 # + column UPDATE below (suspension, quota)
     "kyc_sessions": "SELECT INSERT UPDATE",
     "audit_logs": "SELECT INSERT",                    # append-only
     # Phase 2–3 captures and extraction. DELETE serves recapture replacement, retention and erasure.
@@ -48,6 +49,32 @@ TABLE_PRIVILEGES: dict[str, frozenset[str]] = {name: frozenset(privileges.split(
     # Only metadata needed by scoped KYC erasure, never enrollment/sample ciphertext.
     "face_subjects": "SELECT",
     "face_enrollments": "SELECT",
+    # Partner developer portal (0015). Partner rows are isolated by RLS on app.partner_id.
+    "partners": "SELECT INSERT UPDATE",
+    "partner_applications": "SELECT INSERT UPDATE",
+    "partner_users": "SELECT INSERT UPDATE DELETE",   # DELETE: removing a team member
+    "partner_roles": "SELECT",                        # seeded catalogue
+    "partner_permissions": "SELECT",
+    "partner_user_roles": "SELECT INSERT UPDATE DELETE",
+    "partner_environments": "SELECT INSERT UPDATE",
+    "partner_api_keys": "SELECT INSERT UPDATE",
+    "partner_api_key_permissions": "SELECT INSERT",
+    "partner_webhooks": "SELECT INSERT UPDATE",
+    "partner_webhook_events": "SELECT INSERT DELETE",
+    "partner_webhook_deliveries": "SELECT INSERT",
+    "partner_api_logs": "SELECT INSERT DELETE",       # DELETE: log retention
+    "partner_usage": "SELECT INSERT UPDATE",
+    "partner_quotas": "SELECT INSERT UPDATE",
+    "partner_test_applicants": "SELECT INSERT DELETE",
+    "partner_test_documents": "SELECT INSERT DELETE",
+    "partner_test_verifications": "SELECT INSERT DELETE",
+    "partner_go_live_requests": "SELECT INSERT UPDATE",
+    "partner_subscriptions": "SELECT INSERT UPDATE",
+    "partner_invoices": "SELECT INSERT UPDATE",
+    "partner_audit_logs": "SELECT INSERT",            # append-only
+    "platform_admins": "SELECT",                      # created by scripts/manage_partners.py; + column UPDATE below
+    "portal_sessions": "SELECT INSERT UPDATE",
+    "platform_notifications": "SELECT INSERT",        # + column UPDATE below
 }.items()}
 
 # Column-level UPDATE where the row is otherwise immutable for the API.
@@ -55,10 +82,14 @@ COLUMN_UPDATES: dict[str, tuple[str, ...]] = {
     "verification_decisions": ("encrypted_fields",),
     "api_keys": ("last_used_at", "revoked_at"),
     "consents": ("revoked_at", "user_id"),            # Phase 17: revocation and pseudonymised erasure
+    "organizations": ("active", "daily_session_quota"),  # partner suspension and quota changes
+    "platform_admins": ("failed_logins", "locked_until", "last_login_at", "totp_secret_ciphertext",
+                        "totp_key_version", "totp_enabled", "totp_last_step"),
+    "platform_notifications": ("read_at",),
 }
 
 # Records that must never be rewritten or removed by the API role.
-APPEND_ONLY = ("audit_logs", "risk_assessments", "manual_reviews")
+APPEND_ONLY = ("audit_logs", "risk_assessments", "manual_reviews", "partner_audit_logs")
 SECURITY_DEFINER_FUNCTIONS = ("erase_review_notes(uuid)", "erase_face_identity(uuid)")
 
 # A separate login/connection for the biometric service; never a client credential.

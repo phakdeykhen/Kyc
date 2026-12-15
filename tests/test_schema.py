@@ -53,6 +53,13 @@ class SchemaTests(unittest.TestCase):
             "face_capture_sessions", "face_sample_receipts", "face_recognition_events", "face_deletions",
             "applications", "external_subjects", "verification_bindings", "verification_decisions",
             "integration_usage", "registered_devices", "integration_face_sessions", "webhook_attempts",
+            # Partner developer portal (migration 0015)
+            "partners", "partner_applications", "partner_users", "partner_roles", "partner_permissions",
+            "partner_user_roles", "partner_environments", "partner_api_keys", "partner_api_key_permissions",
+            "partner_webhooks", "partner_webhook_events", "partner_webhook_deliveries", "partner_api_logs",
+            "partner_usage", "partner_quotas", "partner_test_applicants", "partner_test_documents",
+            "partner_test_verifications", "partner_go_live_requests", "partner_subscriptions", "partner_invoices",
+            "partner_audit_logs", "platform_admins", "portal_sessions", "platform_notifications",
         })
 
     def test_cross_tenant_artifact_link_fails_at_database_layer(self):
@@ -106,12 +113,14 @@ class SchemaTests(unittest.TestCase):
         command.upgrade(config, "head", sql=True)
         sql = output.getvalue()
         self.assertEqual(sql.count("CREATE POLICY tenant_isolation"), 42)
-        self.assertEqual(sql.count("FORCE ROW LEVEL SECURITY"), 42)
+        self.assertEqual(sql.count("FORCE ROW LEVEL SECURITY"), 42 + 23)
         self.assertIn("TIMESTAMP WITH TIME ZONE", sql)
         self.assertIn("JSONB", sql)
         self.assertIn("UUID", sql)
         self.assertIn("WITH CHECK", sql)
         self.assertIn("NULLIF(current_setting('app.organization_id', true), '')::uuid", sql)
+        # Partner portal: 20 partner tables + 3 platform tables, each with forced RLS.
+        self.assertEqual(sql.count("CREATE POLICY partner_isolation"), 23)
 
     def test_migrations_preserve_existing_security_logging(self):
         logger = logging.getLogger("kyc.security")
