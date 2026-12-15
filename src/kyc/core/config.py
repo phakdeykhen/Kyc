@@ -103,6 +103,19 @@ class Settings(BaseSettings):
     document_consent_policy_version: str = Field(default="DOCUMENT-CONSENT-2026.10.1", min_length=1, max_length=80)
     reviewer_token_max_days: int = Field(default=90, ge=1, le=365)
     log_format: Literal["text", "json"] | None = None  # default: json in production
+    # Partner developer portal. Sessions are HttpOnly, SameSite=Strict cookies; Secure defaults on in production.
+    portal_session_hours: int = Field(default=12, ge=1, le=72)
+    portal_cookie_secure: bool | None = None
+    portal_password_scrypt_n: int = Field(default=2 ** 15, ge=2 ** 10, le=2 ** 20)
+    partner_terms_version: str = Field(default="PARTNER-TERMS-2026.12", min_length=1, max_length=40)
+    partner_invite_ttl_hours: int = Field(default=72, ge=1, le=336)
+    partner_api_log_retention_days: int = Field(default=90, ge=1, le=730)
+    sandbox_monthly_quota: int = Field(default=1000, ge=1, le=10_000_000)
+    sandbox_daily_limit: int = Field(default=200, ge=1, le=1_000_000)
+    sandbox_requests_per_minute: int = Field(default=60, ge=1, le=100_000)
+    production_monthly_quota: int = Field(default=10_000, ge=1, le=100_000_000)
+    production_daily_limit: int = Field(default=1_000, ge=1, le=10_000_000)
+    production_requests_per_minute: int = Field(default=600, ge=1, le=100_000)
     # Deployment interfaces reserved for later approved phases.
     redis_url: SecretStr | None = None
     gcp_project_id: str | None = None
@@ -133,6 +146,12 @@ class Settings(BaseSettings):
             self.expose_api_docs = not production
         if self.enable_capture_client is None:
             self.enable_capture_client = not production
+        if self.portal_cookie_secure is None:
+            self.portal_cookie_secure = production
+        if production and not self.portal_cookie_secure:
+            raise ValueError("PORTAL_COOKIE_SECURE cannot be disabled in production.")
+        if production and self.portal_password_scrypt_n < 2 ** 15:
+            raise ValueError("PORTAL_PASSWORD_SCRYPT_N must be at least 32768 in production.")
         if self.log_format is None:
             self.log_format = "json" if production else "text"
         if production:

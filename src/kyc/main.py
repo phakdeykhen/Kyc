@@ -3,9 +3,11 @@ import ipaddress
 import logging
 from pathlib import Path
 import re
-from uuid import uuid4
+import time
+from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import JSONResponse, FileResponse
@@ -48,6 +50,14 @@ from kyc.face_identity.routes import router as face_identity_router
 from kyc.face_identity.service import FaceIdentityService
 from kyc.integrations.routes import router as integration_router
 from kyc.integrations.face import router as integration_face_router
+from kyc.partners.admin_routes import router as partner_admin_router
+from kyc.partners.insights_routes import router as partner_insights_router
+from kyc.partners.keys_routes import router as partner_keys_router
+from kyc.partners.playground_routes import router as partner_playground_router
+from kyc.partners.webhook_routes import router as partner_webhook_router
+from kyc.partners.routes import router as partner_router
+from kyc.partners import usage as partner_usage
+from kyc.partners.service import client_prefix
 
 UPLOAD_PATH = re.compile(r"^/v1/kyc/[^/]+/documents(/front|/back)?$")
 SELFIE_PATH = re.compile(r"^/v1/kyc/[^/]+/selfie$")
@@ -163,6 +173,7 @@ def create_app(settings: Settings | None = None, database_engine: sa.Engine | No
         engine = database_engine if database_engine is not None else build_engine(configuration)
         application.state.session_factory = sessionmaker(engine, expire_on_commit=False)
         application.state.rate_limiter = RateLimiter()
+        application.state.partner_directory = partner_usage.PartnerDirectory()
         application.state.capture_store = build_capture_store(configuration)
         application.state.quality_engine = HeuristicDocumentQualityEngine()
         application.state.field_cipher = build_field_cipher(configuration)
@@ -258,10 +269,31 @@ def create_app(settings: Settings | None = None, database_engine: sa.Engine | No
         elif path.startswith("/capture") and not settings_now.enable_capture_client:
             response = JSONResponse(status_code=404, content={"detail": "Not Found"})
         else:
+            started = time.perf_counter()
             response = await call_next(request)
+            if path.startswith("/v1/"):
+                await _record_partner_call(request, response.status_code, started)
         if request.state.security_reason or response.status_code in SECURITY_STATUSES:
             security_event(request, response.status_code, request.state.security_reason)
         return apply_security_headers(response, request)
+
+    async def _record_partner_call(request: Request, status_code: int, started: float) -> None:
+        # Partner API logs and usage counters. Never fails the response it describes.
+        try:
+            organization_id = UUID(request.headers.get("x-organization-id") or "")
+        except ValueError:
+            return
+        api_key, bearer = partner_usage.credential_headers(request)
+        try:
+            await run_in_threadpool(
+                partner_usage.record, request.app.state, organization_id=organization_id,
+                request_id=request.state.request_id, method=request.method, path=request.url.path,
+                route=route_label(request), status_code=status_code,
+                elapsed_ms=int((time.perf_counter() - started) * 1000), api_key=api_key, bearer=bearer,
+                reason=request.state.security_reason, client=client_prefix(request))
+        except Exception as error:  # noqa: BLE001 - logging must not break the API
+            log.warning("partner usage not recorded: %s", type(error).__name__,
+                        extra={"request_id": str(request.state.request_id)})
 
     @application.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, error: RequestValidationError):
@@ -340,6 +372,12 @@ def create_app(settings: Settings | None = None, database_engine: sa.Engine | No
     application.include_router(face_identity_router)
     application.include_router(integration_router)
     application.include_router(integration_face_router)
+    application.include_router(partner_router)
+    application.include_router(partner_keys_router)
+    application.include_router(partner_playground_router)
+    application.include_router(partner_webhook_router)
+    application.include_router(partner_insights_router)
+    application.include_router(partner_admin_router)
     @application.get("/verify/{session_id}", include_in_schema=False)
     def hosted_verification(session_id: str):
         return FileResponse(CAPTURE_PAGE.parent / "hosted" / "index.html")

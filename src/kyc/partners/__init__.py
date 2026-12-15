@@ -1,0 +1,1 @@
+"""Partner developer & sandbox portal."""

@@ -90,6 +90,8 @@ export default defineConfig({
     // Same-origin API calls in development: /v1 goes to the KYC backend (override with KYC_API_URL).
     proxy: {
       "/v1": { target: process.env.KYC_API_URL || "http://127.0.0.1:8000", changeOrigin: true },
+      // Partner portal and superadmin API (cookie sessions; keep the browser's Host so Origin checks match).
+      "/api": { target: process.env.KYC_API_URL || "http://127.0.0.1:8000", changeOrigin: false },
     },
   },
 });

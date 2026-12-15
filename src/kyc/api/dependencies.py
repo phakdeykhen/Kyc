@@ -26,7 +26,8 @@ from sqlalchemy.orm import Session
 from kyc.db.models import ApiKey, Application, KYCSession, Organization, VerificationBinding
 from kyc.db.session import set_tenant, tenant_transaction
 from kyc.domain.state_machine import NO_EXPIRY_STATUSES
-from kyc.tenancy.keys import ALL_SCOPES, API_KEY_PREFIX, CLIENT_SCOPE, CLIENT_TOKEN_PREFIX, MAX_CREDENTIAL_LENGTH, digest
+from kyc.tenancy.keys import (ALL_SCOPES, API_KEY_PREFIX, CLIENT_SCOPE, CLIENT_TOKEN_PREFIX, ENVIRONMENT_KEY_PREFIX,
+                              MAX_CREDENTIAL_LENGTH, digest)
 from kyc.tenancy.network import address_allowed
 
 # last_used_at is a coarse signal; refreshing it at most once a minute avoids a write per request.
@@ -63,12 +64,13 @@ def refuse(request: Request, status: int, reason: str, detail: str, headers: dic
     return HTTPException(status, detail=detail, headers=headers)
 
 
-def _active_organization(request: Request, db: Session, organization_id: UUID) -> None:
+def _active_organization(request: Request, db: Session, organization_id: UUID) -> Organization:
     organization = db.get(Organization, organization_id)
     if organization is None:
         raise refuse(request, 401, "ORGANIZATION_UNKNOWN", "Valid credentials are required.")
     if not organization.active:
         raise refuse(request, 403, "ORGANIZATION_SUSPENDED", "This organization is suspended.")
+    return organization
 
 
 def _development_key(request: Request, settings, api_key: str, organization_id: UUID) -> TenantContext:
@@ -90,7 +92,13 @@ def _provisioned_key(request: Request, api_key: str, organization_id: UUID) -> T
             raise refuse(request, 401, "CREDENTIAL_INVALID", "Valid credentials are required.")
         if row.revoked_at is not None or (row.expires_at is not None and _aware(row.expires_at) <= now):
             raise refuse(request, 401, "API_KEY_REVOKED_OR_EXPIRED", "Valid credentials are required.")
-        _active_organization(request, db, organization_id)
+        organization = _active_organization(request, db, organization_id)
+        # Partner environments: no sandbox credential in production and no live credential in the sandbox.
+        expected_prefix = ENVIRONMENT_KEY_PREFIX.get(organization.environment or "")
+        if expected_prefix is not None and not api_key.startswith(expected_prefix):
+            raise refuse(request, 401, "API_KEY_ENVIRONMENT_MISMATCH",
+                         "This API key belongs to another environment. Use a kyc_test_ key for the sandbox "
+                         "and a kyc_live_ key for production.")
         if row.application_id is not None:
             application = db.scalar(sa.select(Application).where(Application.organization_id == organization_id,
                 Application.id == row.application_id, Application.active.is_(True)))
@@ -108,10 +116,18 @@ def _provisioned_key(request: Request, api_key: str, organization_id: UUID) -> T
         networks = tuple(row.allowed_cidrs or ())
         if not address_allowed(request.client.host if request.client else None, networks):
             raise refuse(request, 403, "API_KEY_NETWORK_DENIED", "This API key is not allowed from this network.")
+        rate_limit = row.rate_limit_per_minute
+        if organization.partner_id is not None:
+            from kyc.partners.usage import QuotaRefusal, enforce
+            try:
+                rate_limit = enforce(db, organization, request.url.path, rate_limit)
+            except QuotaRefusal as refusal:
+                raise refuse(request, refusal.status, refusal.reason, refusal.detail,
+                             {"Retry-After": str(refusal.retry_after)} if refusal.retry_after else None) from None
         if row.last_used_at is None or _aware(row.last_used_at) <= now - LAST_USED_RESOLUTION:
             row.last_used_at = now
         return TenantContext(organization_id, actor_id=f"api_key:{row.id}", scopes=frozenset(row.scopes) & ALL_SCOPES,
-                             credential_id=row.id, rate_limit=row.rate_limit_per_minute, allowed_networks=networks,
+                             credential_id=row.id, rate_limit=rate_limit, allowed_networks=networks,
                              expires_at=_aware(row.expires_at) if row.expires_at else None,
                              application_id=row.application_id)
 

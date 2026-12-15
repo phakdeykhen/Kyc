@@ -65,7 +65,13 @@ class Organization(Record, Base):
     # A suspended organization's API keys, client tokens and reviewers stop working (Phase 15).
     active: Mapped[bool] = mapped_column(sa.Boolean, default=True, server_default=sa.true())
     daily_session_quota: Mapped[int] = mapped_column(default=10000, server_default="10000")
-    __table_args__ = (sa.CheckConstraint("pii_retention_days > 0 AND capture_retention_hours > 0 AND template_retention_hours > 0", name="retention_positive"),)
+    # Partner portal: the partner environment this tenant is (NULL for directly provisioned tenants).
+    # Sandbox keys (kyc_test_) are refused by PRODUCTION tenants and live keys (kyc_live_) by SANDBOX ones.
+    partner_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    environment: Mapped[str | None] = mapped_column(sa.String(16))
+    __table_args__ = (sa.CheckConstraint("pii_retention_days > 0 AND capture_retention_hours > 0 AND template_retention_hours > 0", name="retention_positive"),
+                      sa.CheckConstraint("environment IS NULL OR environment IN ('SANDBOX', 'PRODUCTION')", name="partner_environment"),
+                      sa.CheckConstraint("(partner_id IS NULL) = (environment IS NULL)", name="partner_environment_pair"))
 
 
 class KYCSession(Record, Base):
@@ -759,3 +765,7 @@ class WebhookAttempt(Record, Base):
         sa.ForeignKeyConstraint(["organization_id", "delivery_id"], ["webhook_deliveries.organization_id", "webhook_deliveries.id"], ondelete="CASCADE"),
         sa.Index("ix_webhook_attempts_delivery", "organization_id", "delivery_id", "created_at"),
     )
+
+
+# Partner developer portal tables (registered on the same metadata).
+from kyc.db import partner_models  # noqa: E402,F401

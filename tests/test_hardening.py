@@ -574,7 +574,11 @@ class PrivilegeMatrixTests(unittest.TestCase):
         for table in APPEND_ONLY:
             self.assertFalse({"UPDATE", "DELETE", "TRUNCATE"} & TABLE_PRIVILEGES[table], table)
             self.assertNotIn(table, COLUMN_UPDATES)
-        self.assertEqual(TABLE_PRIVILEGES["organizations"], frozenset({"SELECT"}))
+        # Partner approval provisions environment tenants; only suspension and quota columns are writable.
+        self.assertEqual(TABLE_PRIVILEGES["organizations"], frozenset({"SELECT", "INSERT"}))
+        self.assertEqual(COLUMN_UPDATES["organizations"], ("active", "daily_session_quota"))
+        self.assertEqual(TABLE_PRIVILEGES["platform_admins"], frozenset({"SELECT"}))
+        self.assertNotIn("password_hash", COLUMN_UPDATES["platform_admins"])
         self.assertEqual(TABLE_PRIVILEGES["reviewers"], frozenset({"SELECT"}))
         statements = grant_statements()
         self.assertTrue(statements[0].startswith("REVOKE ALL ON ALL TABLES"), "Grants start from nothing")
