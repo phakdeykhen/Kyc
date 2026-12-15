@@ -39,6 +39,8 @@ ERROR_MESSAGES = {400: "Bad request", 401: "Not authenticated", 403: "Not allowe
                   411: "Length required", 413: "Upload too large", 415: "Unsupported media type", 422: "Validation failed",
                   429: "Rate or quota limit reached", 500: "Internal error", 503: "Temporarily unavailable"}
 CACHE_SECONDS = 60
+# Calls refused for quota or rate are logged but not counted: a refusal must not use up the quota.
+UNCOUNTED_REASONS = {"DAILY_QUOTA_EXCEEDED", "MONTHLY_QUOTA_EXCEEDED", "RATE_LIMITED"}
 
 
 def service_for(path: str) -> str:
@@ -119,8 +121,9 @@ def record(state, *, organization_id: UUID, request_id: UUID, method: str, path:
                              error_message=None if success else ERROR_MESSAGES.get(status_code, "Request failed"),
                              api_key_prefix=prefix, service=service, source=source,
                              details={"credential": credential, "client_network": client}))
-        for metric in (TOTAL, f"service:{service}"):
-            _bump(db, partner_id, environment, now.date(), metric, success)
+        if reason not in UNCOUNTED_REASONS:
+            for metric in (TOTAL, f"service:{service}"):
+                _bump(db, partner_id, environment, now.date(), metric, success)
     return True
 
 

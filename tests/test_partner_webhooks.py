@@ -45,10 +45,11 @@ class PartnerWebhookTests(PortalCase):
         self.assertEqual([item["id"] for item in listed["items"]], [created["webhook"]["id"]])
         self.assertNotIn(secret, json.dumps(listed))
         with Session(self.engine) as db:
-            endpoint = db.scalar(sa.select(WebhookEndpoint))
             org = await self.environment_org(browser)
-            self.assertEqual(str(endpoint.organization_id), org)
-            self.assertEqual(sorted(db.scalars(sa.select(PartnerWebhookEvent.event_type))), ["kyc.rejected", "kyc.verified"])
+            endpoint = db.scalar(sa.select(WebhookEndpoint).where(WebhookEndpoint.organization_id == UUID(org)))
+            self.assertIsNotNone(endpoint)
+            self.assertEqual(sorted(db.scalars(sa.select(PartnerWebhookEvent.event_type).where(
+                PartnerWebhookEvent.partner_webhook_id == UUID(created["webhook"]["id"])))), ["kyc.rejected", "kyc.verified"])
         code, updated, _ = await browser.patch(f"/api/partner/webhooks/{created['webhook']['id']}",
                                                {"name": "Main", "event_types": ["kyc.expired"]})
         self.assertEqual((code, updated["name"], updated["event_types"]), (200, "Main", ["kyc.expired"]))
@@ -57,7 +58,8 @@ class PartnerWebhookTests(PortalCase):
         code, listed, _ = await browser.get("/api/partner/webhooks?environment=SANDBOX")
         self.assertEqual(listed["items"], [])
         with Session(self.engine) as db:
-            actions = {row.action for row in db.scalars(sa.select(PartnerAuditLog))}
+            actions = {row.action for row in db.scalars(sa.select(PartnerAuditLog).where(
+                PartnerAuditLog.environment == "SANDBOX", PartnerAuditLog.target_id == created["webhook"]["id"]))}
         self.assertTrue({"WEBHOOK_CREATED", "WEBHOOK_UPDATED", "WEBHOOK_DELETED"} <= actions)
 
     async def test_validation_and_production_rules(self):
@@ -95,7 +97,8 @@ class PartnerWebhookTests(PortalCase):
         self.assertEqual(code, 201, rotated)
         self.assertNotEqual(rotated["signing_secret"], created["signing_secret"])
         with Session(self.engine) as db:
-            self.assertEqual(db.scalar(sa.select(PartnerWebhookDelivery.kind)), "TEST")
+            self.assertEqual(db.scalar(sa.select(PartnerWebhookDelivery.kind).where(
+                PartnerWebhookDelivery.partner_webhook_id == UUID(hook))), "TEST")
 
     async def test_other_partners_and_viewers(self):
         first, _ = await self.approved_partner()

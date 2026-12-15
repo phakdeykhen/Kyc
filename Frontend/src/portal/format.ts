@@ -28,3 +28,9 @@ export const humanize = (value: string) => value.replace(/_/g, " ").toLowerCase(
 export const LANGUAGE_LABELS: Record<string, string> = {
   curl: "cURL", javascript: "JavaScript", node: "Node.js", python: "Python", php: "PHP / Laravel",
 };
+
+const SERVICE_LABELS: Record<string, string> = {
+  OCR: "OCR", MRZ: "MRZ", NFC: "NFC chip", FACE_MATCH: "Face match", LIVENESS: "Liveness", DOCUMENT: "Documents",
+  DECISION: "Decision", SESSION: "Sessions", RESULTS: "Results", WEBHOOKS: "Webhooks", OTHER: "Reference data",
+};
+export const serviceLabel = (value: string) => SERVICE_LABELS[value] ?? humanize(value);

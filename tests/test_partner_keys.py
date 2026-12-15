@@ -111,8 +111,7 @@ class PartnerKeyTests(PortalCase):
         self.assertEqual(code, 201, again)
         code, _, _ = await self.browser().get("/v1/document-types", headers=headers | {"X-API-Key": rotated["secret"]})
         self.assertEqual(code, 401)
-        with Session(self.engine) as db:
-            actions = [row.action for row in db.scalars(sa.select(PartnerAuditLog))]
+        actions = await self.audit_actions(browser)
         self.assertEqual(actions.count("API_KEY_ROTATED"), 2)
 
     async def test_revoke_stops_the_key_and_is_idempotent(self):
@@ -126,8 +125,7 @@ class PartnerKeyTests(PortalCase):
         self.assertEqual(code, 401)
         code, _, _ = await browser.post(f"/api/partner/api-keys/{key['id']}/rotate", {})
         self.assertEqual(code, 409)
-        with Session(self.engine) as db:
-            self.assertEqual(sum(row.action == "API_KEY_REVOKED" for row in db.scalars(sa.select(PartnerAuditLog))), 1)
+        self.assertEqual((await self.audit_actions(browser)).count("API_KEY_REVOKED"), 1)
 
     async def test_other_partners_keys_are_invisible(self):
         first, _ = await self.approved_partner()
@@ -157,6 +155,7 @@ class PartnerKeyTests(PortalCase):
             from kyc.partners.context import set_platform
             set_platform(db)
             partner = db.scalar(sa.select(Partner).where(Partner.company_email == body["company_email"]))
+            partner_id = partner.id
             service.provision_environment(db, partner, "PRODUCTION", self.settings, ["OCR"], "PLATFORM_ADMIN", "test", None)
             partner.production_status = "APPROVED"
         org = await self.environment_org(browser, "PRODUCTION")
@@ -171,7 +170,8 @@ class PartnerKeyTests(PortalCase):
         self.assertEqual(code, 401)
         with Session(self.engine) as db:
             self.assertEqual(db.get(Organization, UUID(org)).environment, "PRODUCTION")
-            self.assertEqual(db.scalar(sa.select(sa.func.count()).select_from(PartnerApiKey)), 2)
+            self.assertEqual(db.scalar(sa.select(sa.func.count()).select_from(PartnerApiKey).where(
+                PartnerApiKey.partner_id == partner_id)), 2)
 
 
 class PartnerDocumentationTests(PortalCase):

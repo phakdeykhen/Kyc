@@ -51,9 +51,10 @@ class PartnerUsageTests(PortalCase):
         request_id = headers["x-request-id"]
         code, _, _ = await self.api_call(secret, org, "/v1/kyc/00000000-0000-0000-0000-000000000000/result")
         self.assertGreaterEqual(code, 400)
+        pid = UUID(await self.partner_id(browser))
         with Session(self.engine) as db:
-            logs = db.scalars(sa.select(PartnerApiLog).order_by(PartnerApiLog.created_at)).all()
-            usage = {row.metric: row.requests for row in db.scalars(sa.select(PartnerUsage))}
+            logs = db.scalars(sa.select(PartnerApiLog).where(PartnerApiLog.partner_id == pid).order_by(PartnerApiLog.created_at)).all()
+            usage = {row.metric: row.requests for row in db.scalars(sa.select(PartnerUsage).where(PartnerUsage.partner_id == pid))}
         self.assertEqual(len(logs), 2)
         stored = json.dumps([{column.name: str(getattr(row, column.name)) for column in PartnerApiLog.__table__.columns}
                              for row in logs])
@@ -83,11 +84,14 @@ class PartnerUsageTests(PortalCase):
         self.assertEqual(sum(day["requests"] for day in report["charts"]["daily"]), 2)
 
     async def test_other_organizations_are_not_logged(self):
-        browser, *_ = await self.setup_partner()
+        await self.setup_partner()
+        count = sa.select(sa.func.count()).select_from(PartnerApiLog)
+        with Session(self.engine) as db:
+            before = db.scalar(count)
         code, _, _ = await self.api_call("not-a-key", str(self.org))
         self.assertEqual(code, 401)
         with Session(self.engine) as db:
-            self.assertEqual(db.scalar(sa.select(sa.func.count()).select_from(PartnerApiLog)), 0)
+            self.assertEqual(db.scalar(count), before)
 
     async def test_daily_monthly_service_and_rate_limits(self):
         browser, _, org, _, secret = await self.setup_partner()
@@ -99,15 +103,18 @@ class PartnerUsageTests(PortalCase):
         self.assertEqual(code, 429, refused)
         self.assertIn("daily", refused["detail"])
         self.assertTrue(int(headers["retry-after"]) > 0)
+        partner_id = UUID(await self.partner_id(browser))
+        with Session(self.engine) as db:  # the refusal is logged but does not use up quota
+            self.assertEqual(db.scalar(sa.select(PartnerUsage.requests).where(PartnerUsage.partner_id == partner_id, PartnerUsage.metric == "ALL")), 2)
+            self.assertEqual(db.scalar(sa.select(sa.func.count()).select_from(PartnerApiLog).where(PartnerApiLog.partner_id == partner_id)), 3)
         # Monthly quota counts earlier days too.
         await self.set_quota(browser, daily_limit=5, monthly_quota=5)
-        partner_id = UUID(await self.partner_id(browser))
         today = datetime.now(timezone.utc).date()
         with Session(self.engine) as db, db.begin():
             if today.day > 1:  # earlier usage this month
                 db.add(PartnerUsage(partner_id=partner_id, environment="SANDBOX", day=today.replace(day=1), metric="ALL", requests=3))
             else:
-                db.execute(sa.update(PartnerUsage).where(PartnerUsage.metric == "ALL").values(requests=5))
+                db.execute(sa.update(PartnerUsage).where(PartnerUsage.partner_id == partner_id, PartnerUsage.metric == "ALL").values(requests=5))
         code, refused, _ = await self.api_call(secret, org)
         self.assertEqual(code, 429, refused)
         if today.day > 1:  # on the 1st the daily limit is reached by the same requests
@@ -124,7 +131,7 @@ class PartnerUsageTests(PortalCase):
         code, refused, _ = await self.api_call(secret, org)
         self.assertEqual(code, 429, refused)
         with Session(self.engine) as db:
-            reasons = {row.error_code for row in db.scalars(sa.select(PartnerApiLog))}
+            reasons = {row.error_code for row in db.scalars(sa.select(PartnerApiLog).where(PartnerApiLog.partner_id == partner_id))}
         self.assertTrue({"DAILY_QUOTA_EXCEEDED", "SERVICE_NOT_ENABLED", "RATE_LIMITED"} <= reasons, reasons)
 
     async def test_admin_quota_controls_are_validated_and_audited(self):
@@ -144,8 +151,8 @@ class PartnerUsageTests(PortalCase):
         code, _, _ = await browser.put(f"/api/admin/partners/{partner_id}/quotas/SANDBOX", body | {"daily_limit": 5})
         self.assertEqual(code, 401)
         with Session(self.engine) as db:
-            quota = db.scalar(sa.select(PartnerQuota).where(PartnerQuota.environment == "SANDBOX"))
-            audit = db.scalar(sa.select(PartnerAuditLog).where(PartnerAuditLog.action == "QUOTA_UPDATED"))
+            quota = db.scalar(sa.select(PartnerQuota).where(PartnerQuota.partner_id == UUID(partner_id), PartnerQuota.environment == "SANDBOX"))
+            audit = db.scalar(sa.select(PartnerAuditLog).where(PartnerAuditLog.partner_id == UUID(partner_id), PartnerAuditLog.action == "QUOTA_UPDATED"))
         self.assertEqual((quota.daily_limit, quota.allowed_services), (5, ["OCR"]))
         self.assertEqual(audit.event_metadata["new_daily_limit"], 5)
         self.assertIn("monthly_quota", audit.event_metadata["changed"])
@@ -166,9 +173,10 @@ class PartnerUsageTests(PortalCase):
         browser, _, org, _, secret = await self.setup_partner()
         await self.api_call(secret, org)
         await self.api_call(secret, org)
+        pid = UUID(await self.partner_id(browser))
         with Session(self.engine) as db, db.begin():
-            row = db.scalars(sa.select(PartnerApiLog)).first()
+            row = db.scalars(sa.select(PartnerApiLog).where(PartnerApiLog.partner_id == pid)).first()
             row.created_at = datetime.now(timezone.utc) - timedelta(days=100)
         self.assertEqual(purge_logs(lambda: Session(self.engine), 90), 1)
         with Session(self.engine) as db:
-            self.assertEqual(db.scalar(sa.select(sa.func.count()).select_from(PartnerApiLog)), 1)
+            self.assertEqual(db.scalar(sa.select(sa.func.count()).select_from(PartnerApiLog).where(PartnerApiLog.partner_id == pid)), 1)
