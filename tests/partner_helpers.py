@@ -71,25 +71,36 @@ class PortalCase(unittest.IsolatedAsyncioTestCase):
         self.settings = configuration(self.org, portal_password_scrypt_n=FAST_SCRYPT,
                                       pii_encryption_keys=f"v1:{key}", pii_hmac_key=base64.b64encode(os.urandom(32)).decode(),
                                       **self.extra_settings)
-        self.engine = build_engine(self.settings)
-        Base.metadata.create_all(self.engine)
+        live_app, live_owner = os.environ.get("PORTAL_TEST_APP_URL"), os.environ.get("PORTAL_TEST_OWNER_URL")
+        if live_app and live_owner:
+            # Live PostgreSQL: the app runs as the restricted role (RLS enforced) on a migrated
+            # database; the test reads and seeds through the owner connection.
+            import sqlalchemy as sa
+            self.engine = sa.create_engine(live_owner)
+            app_engine = sa.create_engine(live_app)
+        else:
+            self.engine = app_engine = build_engine(self.settings)
+            Base.metadata.create_all(self.engine)
         from kyc.db.partner_models import PartnerPermission, PartnerRole
         from kyc.partners.roles import PERMISSIONS, ROLES
         with Session(self.engine) as db, db.begin():
             db.add(Organization(id=self.org, name="Directly provisioned tenant"))
-            db.add_all([PartnerPermission(code=code, description=text) for code, text in PERMISSIONS.items()])
-            db.add_all([PartnerRole(code=code, name=name, description=text, permissions=sorted(granted))
-                        for code, (name, text, granted) in ROLES.items()])
+            if not live_app:
+                db.add_all([PartnerPermission(code=code, description=text) for code, text in PERMISSIONS.items()])
+                db.add_all([PartnerRole(code=code, name=name, description=text, permissions=sorted(granted))
+                            for code, (name, text, granted) in ROLES.items()])
             self.admin_email = f"admin-{uuid4().hex[:6]}@platform.example"
             db.add(PlatformAdmin(email=self.admin_email, full_name="Platform Admin",
                                  password_hash=hash_password(ADMIN_PASSWORD, FAST_SCRYPT)))
-        self.app = create_app(self.settings, self.engine)
+        self.app = create_app(self.settings, app_engine)
+        self.app_engine = app_engine
         self.lifespan = self.app.router.lifespan_context(self.app)
         await self.lifespan.__aenter__()
 
     async def asyncTearDown(self):
         await self.lifespan.__aexit__(None, None, None)
         self.engine.dispose()
+        self.app_engine.dispose()
 
     def browser(self) -> Browser:
         return Browser(self.app)

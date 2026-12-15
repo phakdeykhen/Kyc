@@ -146,3 +146,9 @@ and cross-partner isolation.
 IP restrictions, rotation with and without grace, revocation, roles, IDOR and the generated
 documentation. `tests/test_partner_playground.py` covers test applicants, real sandbox session
 runs, run completion from the session outcome, every NFC simulation scenario and isolation.
+
+Live PostgreSQL: `TEST_DATABASE_URL=…/<name>_test python -m unittest tests.test_partner_postgres` checks
+partner RLS directly. The HTTP partner tests can also run against a migrated database with the
+app running as the restricted role (RLS enforced): set `PORTAL_TEST_APP_URL` (kyc_app) and
+`PORTAL_TEST_OWNER_URL` (migrator, used only for seeding and assertions). A few assertions count
+rows globally, so use an empty database.
