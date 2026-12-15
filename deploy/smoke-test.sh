@@ -69,9 +69,9 @@ status=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Host: kyc.opssolutio
 test "$status" = 401
 status=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "$base/v1/document-types")
 test "$status" = 400
-# Portal APIs reach the API (a POST without the CSRF header is refused there with 403, not 405 by nginx).
+# Portal APIs reach the API: a POST without the CSRF header is refused by the API with 403 (nginx alone would answer 405).
 status=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Host: kyc.opssolution.tech' \
-  -H 'Content-Type: application/json' -d '{}' "$base/api/admin/auth/login")
+  -H 'Content-Type: application/json' -d '{}' "$base/api/admin/auth/logout")
 test "$status" = 403
 status=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: kyc.opssolution.tech' "$base/api/partner/auth/me")
 test "$status" = 401
