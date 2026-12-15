@@ -22,6 +22,12 @@ import PartnerRegister from "../portal/pages/RegisterPage";
 import PartnerDashboard from "../portal/pages/DashboardPage";
 import PartnerApplication from "../portal/pages/ApplicationPage";
 import PartnerSettings from "../portal/pages/SettingsPage";
+import PartnerApiKeys from "../portal/pages/ApiKeysPage";
+import PartnerDocs from "../portal/pages/DocsPage";
+import PartnerPlayground from "../portal/pages/PlaygroundPage";
+import PartnerWebhooks from "../portal/pages/WebhooksPage";
+import PartnerLogs from "../portal/pages/LogsPage";
+import PartnerUsage from "../portal/pages/UsagePage";
 import AdminLayout from "../portal/admin/AdminLayout";
 import AdminLogin from "../portal/admin/AdminLoginPage";
 import AdminApplications from "../portal/admin/AdminApplicationsPage";
@@ -67,6 +73,12 @@ const routes: RouteObject[] = [
           { path: "/partner", element: <PartnerDashboard /> },
           { path: "/partner/application", element: <PartnerApplication /> },
           { path: "/partner/settings", element: <PartnerSettings /> },
+          { path: "/partner/api-keys", element: <PartnerApiKeys /> },
+          { path: "/partner/docs", element: <PartnerDocs /> },
+          { path: "/partner/playground", element: <PartnerPlayground /> },
+          { path: "/partner/webhooks", element: <PartnerWebhooks /> },
+          { path: "/partner/logs", element: <PartnerLogs /> },
+          { path: "/partner/usage", element: <PartnerUsage /> },
         ],
       },
       { path: "/admin/login", element: <AdminLogin /> },

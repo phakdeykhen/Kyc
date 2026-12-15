@@ -30,5 +30,6 @@ export const NAV: { section: string; items: NavItem[] }[] = [
 
 /** Portal pages that exist in this build; navigation entries without a page are hidden. */
 export const AVAILABLE_ROUTES = new Set<string>([
-  "/partner", "/partner/application", "/partner/settings",
+  "/partner", "/partner/application", "/partner/settings", "/partner/api-keys", "/partner/docs", "/partner/playground",
+  "/partner/webhooks", "/partner/logs", "/partner/usage",
 ]);

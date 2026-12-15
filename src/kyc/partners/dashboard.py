@@ -1,7 +1,7 @@
 """Partner dashboard: statistics, charts and recent activity for one environment.
 
 Everything is computed from recorded data: request logs and daily usage counters
-(written by kyc.partners.logging for every partner-key API call and playground run),
+(written by kyc.partners.usage for every partner-key API call and playground run),
 sandbox test verifications, and the environment tenant's own KYC sessions.
 """
 
@@ -133,7 +133,7 @@ ACTIVITY_LABELS = {
     "WEBHOOK_RETRIED": "Webhook delivery retried", "ENVIRONMENT_PROVISIONED": "Environment provisioned",
     "TEST_VERIFICATION_RUN": "Test verification", "PROFILE_UPDATED": "Company profile changed",
     "SECURITY_SETTINGS_UPDATED": "Security settings changed", "GO_LIVE_SUBMITTED": "Go Live request submitted",
-    "MEMBER_INVITED": "Team member invited", "MEMBER_ROLE_CHANGED": "Team role changed", "MEMBER_REMOVED": "Team member removed",
+    "QUOTA_UPDATED": "Quota changed by the platform", "MEMBER_INVITED": "Team member invited", "MEMBER_ROLE_CHANGED": "Team role changed", "MEMBER_REMOVED": "Team member removed",
 }
 
 

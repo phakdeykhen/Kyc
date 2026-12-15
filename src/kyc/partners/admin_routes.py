@@ -13,10 +13,10 @@ import sqlalchemy as sa
 
 from kyc.db.partner_models import (Partner, PartnerApplication, PartnerAuditLog, PartnerUser, PartnerUserRole,
                                    PlatformAdmin, PlatformNotification, PortalSession)
-from kyc.partners import mfa, service
+from kyc.partners import insights, mfa, service
 from kyc.partners.auth import ADMIN_COOKIE, Superadmin, SuperadminPendingMfa, check_csrf, clear_session_cookie, set_session_cookie
 from kyc.partners.routes import client, throttle
-from kyc.partners.schemas import ApplicationDecision, Login, MfaCode
+from kyc.partners.schemas import ApplicationDecision, Login, MfaCode, QuotaUpdate
 
 router = APIRouter(prefix="/api/admin", tags=["partner administration"])
 
@@ -183,3 +183,21 @@ def suspend(partner_id: UUID, body: ApplicationDecision, admin: Superadmin):
 def reactivate(partner_id: UUID, body: ApplicationDecision, admin: Superadmin):
     return service.partner_view(service.set_partner_suspended(admin.db, partner_id, False, body.note,
                                                               admin.actor.actor_id, admin.request))
+
+
+@router.get("/partners/{partner_id}/quotas")
+def partner_quotas(partner_id: UUID, admin: Superadmin):
+    if admin.db.get(Partner, partner_id) is None:
+        raise HTTPException(404, detail="Partner not found.")
+    result = {}
+    for name in service.environments(admin.db, partner_id):
+        report = insights.usage_report(admin.db, partner_id, name)
+        result[name] = {"quota": report["quota"], "consumption": report["consumption"]}
+    return {"environments": result}
+
+
+@router.put("/partners/{partner_id}/quotas/{environment}")
+def set_partner_quota(partner_id: UUID, environment: Literal["SANDBOX", "PRODUCTION"], body: QuotaUpdate, admin: Superadmin):
+    """Change one environment's quota. Applies from the next API call and is recorded in the partner's audit log."""
+    quota = insights.update_quota(admin.db, partner_id, environment, body.model_dump(), admin.actor.actor_id, admin.request)
+    return {"environment": environment, "quota": insights.quota_view(quota)}

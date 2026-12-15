@@ -332,13 +332,18 @@ class PartnerTestVerification(Record, Base):
     error_code: Mapped[str | None] = mapped_column(sa.String(60))
     processing_ms: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
     created_by_user_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    # Session-based runs (0016): a real sandbox KYC session in the partner's sandbox organization.
+    organization_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    session_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    completed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (partner_fk(),
                       sa.CheckConstraint("environment = 'SANDBOX'", name="sandbox_only"),
                       sa.CheckConstraint("kind IN ('OCR', 'MRZ', 'NFC', 'FACE_MATCH', 'LIVENESS', 'FULL')", name="verification_kind"),
-                      sa.CheckConstraint("status IN ('COMPLETED', 'FAILED')", name="verification_status"),
+                      sa.CheckConstraint("status IN ('IN_PROGRESS', 'COMPLETED', 'FAILED')", name="verification_status"),
                       sa.CheckConstraint("decision IS NULL OR decision IN ('PASS', 'REVIEW', 'FAIL')", name="verification_decision"),
                       sa.ForeignKeyConstraint(["partner_id", "applicant_id"], ["partner_test_applicants.partner_id", "partner_test_applicants.id"], ondelete="SET NULL"),
-                      sa.Index("ix_partner_test_verifications_created", "partner_id", "created_at"))
+                      sa.Index("ix_partner_test_verifications_created", "partner_id", "created_at"),
+                      sa.Index("ix_partner_test_verifications_session", "partner_id", "session_id"))
 
 
 class PartnerGoLiveRequest(Record, Base):

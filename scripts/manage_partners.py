@@ -5,6 +5,9 @@
   python scripts/manage_partners.py admin disable admin@example.com
   python scripts/manage_partners.py admin reset-2fa admin@example.com
   python scripts/manage_partners.py partners list [--status PENDING]
+  python scripts/manage_partners.py logs purge [--days N]
+      → deletes partner API request logs older than N days (default PARTNER_API_LOG_RETENTION_DAYS);
+        run it daily from cron or a scheduled job
 
 Approvals, rejections, quotas and Go Live decisions are made in the superadmin console
 (/admin) so that every decision is attributed and audited.
@@ -22,6 +25,7 @@ from sqlalchemy.orm import Session  # noqa: E402
 from kyc.core.config import get_settings  # noqa: E402
 from kyc.db.partner_models import Partner, PartnerUser, PlatformAdmin  # noqa: E402
 from kyc.partners.context import set_platform  # noqa: E402
+from kyc.partners.usage import purge_logs  # noqa: E402
 from kyc.partners.schemas import _email  # noqa: E402
 from kyc.partners.security import hash_password, password_problem  # noqa: E402
 
@@ -75,6 +79,15 @@ def partners_list(status: str | None) -> None:
             print(f"{row.id}  {row.status:<9} {row.production_status:<13} {row.country}  {row.company_name}")
 
 
+def logs_purge(days: int | None) -> None:
+    settings, bound = engine()
+    days = days or settings.partner_api_log_retention_days
+    if days < 1:
+        raise SystemExit("--days must be at least 1.")
+    deleted = purge_logs(lambda: Session(bound), days)
+    print(f"Deleted {deleted} partner API log entries older than {days} days.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="group", required=True)
@@ -87,11 +100,15 @@ def main() -> None:
     partners = commands.add_parser("partners").add_subparsers(dest="action", required=True)
     listing = partners.add_parser("list")
     listing.add_argument("--status", choices=["PENDING", "ACTIVE", "REJECTED", "SUSPENDED"])
+    logs = commands.add_parser("logs").add_subparsers(dest="action", required=True)
+    logs.add_parser("purge").add_argument("--days", type=int)
     args = parser.parse_args()
     if args.group == "admin" and args.action == "create":
         admin_create(args.email, args.name)
     elif args.group == "admin":
         admin_update(args.email, disable=args.action == "disable", reset_2fa=args.action == "reset-2fa")
+    elif args.group == "logs":
+        logs_purge(args.days)
     else:
         partners_list(args.status)
 

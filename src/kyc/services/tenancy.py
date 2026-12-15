@@ -49,7 +49,7 @@ def audit(db: Session, organization_id: UUID, actor_id: str, action: str, reques
 def create_key(db: Session, organization_id: UUID, name: str, scopes: list[str], actor_id: str, request_id: UUID,
                expires_in_days: int | None = None, rate_limit_per_minute: int = 600,
                allowed_cidrs: list[str] | None = None, *, expires_at: datetime | None = None,
-               application_id: UUID | None = None) -> tuple[ApiKey, str]:
+               application_id: UUID | None = None, prefix: str = API_KEY_PREFIX) -> tuple[ApiKey, str]:
     """Returns the row and the secret, which is never stored and cannot be shown again."""
     unknown = set(scopes) - ALL_SCOPES
     if unknown or not scopes:
@@ -62,7 +62,9 @@ def create_key(db: Session, organization_id: UUID, name: str, scopes: list[str],
         networks = parse_networks(allowed_cidrs)
     except ValueError as error:
         raise HTTPException(422, detail=str(error)) from None
-    token, token_hash = new_secret(API_KEY_PREFIX)
+    if not prefix.startswith(API_KEY_PREFIX):
+        raise ValueError("API key prefixes must start with kyc_.")
+    token, token_hash = new_secret(prefix)
     now = datetime.now(timezone.utc)
     expiry = _aware(expires_at) if expires_at is not None else now + timedelta(days=expires_in_days) if expires_in_days is not None else None
     if expiry is not None and expiry <= now:
