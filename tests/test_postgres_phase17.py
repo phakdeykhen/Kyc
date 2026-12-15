@@ -254,7 +254,10 @@ class PostgreSQLPrivacyHardeningTests(unittest.TestCase):
                 columns = {"manual_reviews": "reason_code", "risk_assessments": "policy_version", "audit_logs": "action"}
                 identifiers = {"manual_reviews": service_case["review"], "risk_assessments": service_case["risk"],
                                "audit_logs": service_case["audit"]}
-                for table in APPEND_ONLY:
+                # partner_audit_logs is partner-scoped, not tenant-scoped; scripts/security_check.py
+                # proves its UPDATE/DELETE refusal (append_only_partner_audit_logs_*).
+                self.assertEqual(set(APPEND_ONLY) - set(columns), {"partner_audit_logs"})
+                for table in columns:
                     column = columns[table]
                     for sql in (f"UPDATE {table} SET {column} = {column} WHERE id = :id", f"DELETE FROM {table} WHERE id = :id"):
                         with self.subTest(table=table, sql=sql):
