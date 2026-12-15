@@ -473,7 +473,7 @@ export default function LivenessStage({ credential, sessionId, onSessionChanged 
           )}
           <FaceScanRing videoRef={camera.videoRef} cameraState={camera.state} arcs={{}} progress={running ? ringProgress : 0}
                         confirmedProgress={running ? confirmedProgress : 0}
-                        theme={running ? "dark" : "light"} showCamera complete={complete || (checkingNow && moves > 0 && confirmed === moves)}
+                        theme={running ? "dark" : "light"} showCamera scanning={!running && camera.state === "live"} complete={complete || (checkingNow && moves > 0 && confirmed === moves)}
                         aligned={running && step?.kind !== "move" && coach.good} cue={cue} feedback={phase}
                         center={camera.state !== "live" ? <i className={`${camera.state === "starting" ? "ri-loader-4-line animate-spin motion-reduce:animate-none" : "ri-camera-off-line"} text-5xl leading-none text-slate-500`} aria-hidden="true" />
                           : checkingNow ? <span className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-900/90">

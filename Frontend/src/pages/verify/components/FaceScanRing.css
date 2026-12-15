@@ -85,3 +85,33 @@
   .face-scan-cue { transition: none; }
   .face-scan-cue[data-feedback] .face-scan-cue-icon { animation: none; }
 }
+
+/* Sweeping highlight round the ring, and a scan line across the face, before the scan starts. */
+.face-scan-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0deg, rgb(78 161 243 / 0.0) 250deg, rgb(78 161 243 / 0.55) 330deg, transparent 360deg);
+  -webkit-mask: radial-gradient(circle closest-side, transparent 81%, #000 83%, #000 97%, transparent 99%);
+  mask: radial-gradient(circle closest-side, transparent 81%, #000 83%, #000 97%, transparent 99%);
+  animation: face-scan-spin 2.4s linear infinite;
+  pointer-events: none;
+}
+.face-scan-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 40%;
+  top: -40%;
+  background: linear-gradient(to bottom, rgb(78 161 243 / 0), rgb(78 161 243 / 0.28));
+  border-bottom: 2px solid rgb(110 180 248 / 0.9);
+  box-shadow: 0 6px 16px rgb(78 161 243 / 0.45);
+  animation: face-scan-line 2.6s cubic-bezier(.45,0,.55,1) infinite;
+  pointer-events: none;
+}
+@keyframes face-scan-spin { to { transform: rotate(360deg); } }
+@keyframes face-scan-line { 0% { top: -40%; } 60%, 100% { top: 100%; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .face-scan-sweep, .face-scan-line { display: none; }
+}

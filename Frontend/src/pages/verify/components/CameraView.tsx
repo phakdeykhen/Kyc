@@ -35,8 +35,11 @@ export default function CameraView({ videoRef, state, shape, hint, good = false,
               <div className={`h-[78%] max-h-[340px] aspect-[3/4] rounded-[50%] border-2 ${good ? "border-primary-400" : "border-background-50/70"}`}
                    style={{ boxShadow: "0 0 0 9999px rgb(0 0 0 / 0.45)" }} />
             ) : (
-              <div className={`w-[86%] max-w-[560px] rounded-lg border-2 ${good ? "border-primary-400" : "border-background-50/70"}`}
-                   style={{ aspectRatio: shape === "passport" ? "1.42" : "1.586", boxShadow: "0 0 0 9999px rgb(0 0 0 / 0.45)" }} />
+              <div className={`camera-doc-frame relative w-[86%] max-w-[560px] rounded-lg border-2 ${good ? "border-primary-400" : "border-background-50/70"}`}
+                   style={{ aspectRatio: shape === "passport" ? "1.42" : "1.586", boxShadow: "0 0 0 9999px rgb(0 0 0 / 0.45)" }}>
+                {/* A sweeping line while the camera looks for the document. */}
+                {!overlay && <div className="camera-doc-scan" aria-hidden="true" />}
+              </div>
             )}
           </div>
         )}

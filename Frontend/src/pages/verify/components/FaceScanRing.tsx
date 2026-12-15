@@ -31,6 +31,8 @@ interface FaceScanRingProps {
   theme: "light" | "dark";
   /** Drawn in the middle of the circle (intro icon, spinner, check mark). */
   center?: ReactNode;
+  /** Before the scan starts: a highlight sweeps round the ring and a line scans the face. */
+  scanning?: boolean;
 }
 
 // Mirror only the camera image. A person's right appears on their right in a selfie preview, so the
@@ -55,7 +57,7 @@ function nearest(angle: number): { direction: Direction; offset: number } {
 }
 
 export default function FaceScanRing({ videoRef, cameraState, arcs, complete = false, aligned = false, showCamera,
-                                       progress, confirmedProgress, cue = null, feedback = "active", theme, center }: FaceScanRingProps) {
+                                       progress, confirmedProgress, cue = null, feedback = "active", theme, center, scanning = false }: FaceScanRingProps) {
   const dark = theme === "dark";
   const idle = dark ? (aligned ? "stroke-white/70" : "stroke-white/35") : "stroke-foreground-300";
   const activeTone = dark ? "stroke-[#60A5FA]" : "stroke-[#1D4ED8]";
@@ -96,10 +98,12 @@ export default function FaceScanRing({ videoRef, cameraState, arcs, complete = f
     <div className="face-scan-ring">
       <div className="relative aspect-square min-w-0">
         <svg viewBox="0 0 200 200" className="absolute inset-0 h-full w-full" aria-hidden="true">{ticks}</svg>
+        {scanning && <div className="face-scan-sweep" aria-hidden="true" />}
         <div className={`absolute left-[11%] top-[11%] h-[78%] w-[78%] overflow-hidden rounded-full ${dark ? "bg-foreground-900" : "bg-background-100"}`}>
           <video ref={videoRef} autoPlay playsInline muted
                  className={`h-full w-full -scale-x-100 object-cover transition-opacity duration-200 motion-reduce:transition-none ${
                    showCamera && cameraState === "live" ? "opacity-100" : "opacity-0"}`} />
+          {scanning && showCamera && cameraState === "live" && <div className="face-scan-line" aria-hidden="true" />}
           {center && <div className="absolute inset-0 flex items-center justify-center">{center}</div>}
         </div>
       </div>

@@ -1693,3 +1693,15 @@ input:not([type=checkbox]):not([type=radio]):focus-visible, textarea:focus-visib
     align-items: flex-start;
   }
 }
+
+/* Document camera: a line sweeps the frame while it looks for the card. */
+.camera-doc-frame { overflow: hidden; }
+.camera-doc-scan {
+  position: absolute; left: 0; right: 0; height: 30%; top: -30%;
+  background: linear-gradient(to bottom, rgb(255 255 255 / 0), rgb(255 255 255 / 0.12));
+  border-bottom: 2px solid rgb(255 255 255 / 0.75);
+  animation: camera-doc-scan 2.6s cubic-bezier(.45,0,.55,1) infinite;
+}
+.kyc-sdk .camera-doc-scan { background: linear-gradient(to bottom, rgb(78 161 243 / 0), rgb(78 161 243 / 0.25)); border-bottom-color: #4ea1f3; box-shadow: 0 6px 16px rgb(78 161 243 / 0.45); }
+@keyframes camera-doc-scan { 0% { top: -30%; } 60%, 100% { top: 100%; } }
+@media (prefers-reduced-motion: reduce) { .camera-doc-scan { display: none; } }

@@ -57,6 +57,11 @@ export interface IntegrationContext {
 const contextKey = (sessionId: string) => `kyc-context:${sessionId}`;
 
 export function useIntegrationContext(credential: Client | null, sessionId: string): IntegrationContext | null {
+  return useIntegration(credential, sessionId).context;
+}
+
+/** The partner context, and whether it is known yet (cached, loaded, or confirmed absent). */
+export function useIntegration(credential: Client | null, sessionId: string): { context: IntegrationContext | null; settled: boolean } {
   const [context, setContext] = useState<IntegrationContext | null>(() => {
     try {
       return JSON.parse(sessionStorage.getItem(contextKey(sessionId)) ?? "null") as IntegrationContext | null;
@@ -64,6 +69,7 @@ export function useIntegrationContext(credential: Client | null, sessionId: stri
       return null;
     }
   });
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     if (!credential) return;
     let cancelled = false;
@@ -81,10 +87,13 @@ export function useIntegrationContext(credential: Client | null, sessionId: stri
       })
       .catch(() => {
         // Console sessions have no partner app context, and an expired token keeps the cached copy.
+      })
+      .finally(() => {
+        if (!cancelled) setLoaded(true);
       });
     return () => {
       cancelled = true;
     };
   }, [credential, sessionId]);
-  return context;
+  return { context, settled: loaded || context !== null || !credential };
 }

@@ -14,10 +14,21 @@ import { kycApi, type Client } from "@/api/client";
 import { ApiError } from "@/api/http";
 import type { KycSession, SessionStatus, VerificationLevel } from "@/api/types";
 import { APPLICANT_FINISHED, SIDE_LABELS, documentLabel, requiredSides } from "@/lib/catalog";
-import { readApplicantCredential, useIntegrationContext } from "@/pages/verify/applicantLink";
+import { readApplicantCredential, useIntegration } from "@/pages/verify/applicantLink";
+import SdkShell, { type ProgressState } from "@/pages/verify/sdk/SdkShell";
+import { SdkIntro, SdkProcessing, SdkWelcome } from "@/pages/verify/sdk/SdkScreens";
 
 const POLL_MS = 2000;
 const consentKey = (id: string) => `kyc-consent:${id}`;
+const introKey = (id: string, kind: string) => `kyc-sdk-intro:${id}:${kind}`;
+
+function readFlag(key: string): boolean {
+  try {
+    return sessionStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
 
 function stepsFor(level: VerificationLevel, sides: string[]): (FlowStep & { statuses: SessionStatus[] })[] {
   const steps: (FlowStep & { statuses: SessionStatus[] })[] = [
@@ -36,7 +47,21 @@ export default function VerificationSession() {
   const { sessionId = "" } = useParams();
   const navigate = useNavigate();
   const [credential] = useState<Client | null>(() => readApplicantCredential(sessionId));
-  const integration = useIntegrationContext(credential, sessionId);
+  const { context: integration, settled: integrationSettled } = useIntegration(credential, sessionId);
+  // Sessions opened from a partner app get the hosted-SDK look; console sessions keep the staff look.
+  const partner = integration !== null;
+  const [introsSeen, setIntrosSeen] = useState(() => ({
+    document: readFlag(introKey(sessionId, "document")),
+    face: readFlag(introKey(sessionId, "face")),
+  }));
+  const seeIntro = (kind: "document" | "face") => {
+    try {
+      sessionStorage.setItem(introKey(sessionId, kind), "1");
+    } catch {
+      // ignore
+    }
+    setIntrosSeen((seen) => ({ ...seen, [kind]: true }));
+  };
   const [session, setSession] = useState<KycSession | null>(null);
   const [error, setError] = useState("");
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
@@ -162,6 +187,65 @@ export default function VerificationSession() {
     } else if (s === "DOCUMENT_PROCESSING" || s === "PROCESSING") {
       stage = <ProcessingStage status={s} checkedAt={checkedAt} onRefresh={refresh} />;
     }
+  }
+
+  // Partner sessions: one widget, one screen at a time, with intros before each camera step.
+  // Until we know whether a partner app sent this link, show only a spinner, so neither look flashes.
+  if (!integrationSettled) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background-50" role="status">
+        <i className="ri-loader-4-line animate-spin text-2xl leading-none text-foreground-500" aria-label="Loading" />
+      </div>
+    );
+  }
+  if (partner) {
+    const loading = !session;
+    let screen = null;
+    let progress: ProgressState[] | undefined;
+    if (session && !loading) {
+      const s = session.status;
+      const docStatus = s === "CREATED" || s === "DOCUMENT_REQUIRED";
+      const includesFace = session.verification_level !== "DOCUMENT_ONLY";
+      // The consent screen is step one; the capture steps follow.
+      const position = docStatus && !consented ? 0 : current + 1;
+      progress = [null, ...steps].map((_, index) => (index < position ? "done" : index === position ? "active" : "todo"));
+      if (docStatus && !consented) {
+        screen = <SdkWelcome credential={credential} sessionId={sessionId} country={session.country}
+                             documentType={session.expected_document_type} includesFace={includesFace}
+                             onConsented={markConsented} onSessionChanged={onSessionChanged} />;
+      } else if (docStatus && !introsSeen.document && !portraitRecapture) {
+        screen = <SdkIntro kind="document" documentType={session.expected_document_type} sideCount={sides.length}
+                           onContinue={() => seeIntro("document")} />;
+      } else if (s === "SELFIE_REQUIRED" && !introsSeen.face) {
+        screen = <SdkIntro kind="face" onContinue={() => seeIntro("face")} />;
+      } else if (s === "DOCUMENT_PROCESSING" || s === "PROCESSING") {
+        screen = <SdkProcessing status={s} onRefresh={refresh} />;
+      } else if (stage) {
+        screen = <div className="sdk-enter sdk-sheet-body" key={s}>{stage}</div>;
+      }
+    }
+    return (
+      <SdkShell context={integration} progress={progress}>
+        {error && (
+          <div role="alert" className="mx-5 mt-5 flex items-center justify-between gap-3 rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-300">
+            <span>{error}</span>
+            <button type="button" onClick={refresh} className="shrink-0 underline">Try again</button>
+          </div>
+        )}
+        {loading ? (
+          !error && (
+            <div className="flex items-center justify-center gap-2 py-24 text-sm text-[#8b95a3]">
+              <i className="ri-loader-4-line animate-spin text-lg leading-none" aria-hidden="true" />Loading your verification…
+            </div>
+          )
+        ) : screen}
+        {session && !loading && ["SELFIE_REQUIRED", "LIVENESS_REQUIRED", "NFC_REQUIRED", "PROCESSING"].includes(session.status) && (
+          <div className="px-5 pb-5">
+            <ApplicantGovernmentVerification credential={credential} sessionId={sessionId} version={session.version} />
+          </div>
+        )}
+      </SdkShell>
+    );
   }
 
   return (

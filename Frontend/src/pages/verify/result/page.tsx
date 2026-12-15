@@ -6,6 +6,9 @@ import { ApiError } from "@/api/http";
 import type { KycSession } from "@/api/types";
 import { readApplicantCredential, useIntegrationContext } from "@/pages/verify/applicantLink";
 import ApplicantGovernmentVerification from "@/pages/verify/components/ApplicantGovernmentVerification";
+import SdkShell, { SdkSheet } from "@/pages/verify/sdk/SdkShell";
+import { SdkResultMark } from "@/pages/verify/sdk/SdkScreens";
+import { sdkText, savedLang } from "@/pages/verify/sdk/sdkText";
 
 // The person's view of the outcome. Reason codes, scores and reviewer notes stay with the
 // integrating service (GET /result with an API key, and webhooks); none of them are shown here.
@@ -82,6 +85,26 @@ export default function VerificationResult() {
           </Link>
         </ApplicantMessage>
       </ApplicantShell>
+    );
+  }
+  if (integration) {
+    const partnerName = integration.branding?.display_name || "the app";
+    return (
+      <SdkShell context={integration}>
+        <SdkSheet screenKey={session.status} footer={integration.return_url ? (
+          // Navigation only: the partner app reads the result from its own backend, never from this link.
+          <a href={integration.return_url} className="sdk-btn">
+            {sdkText(savedLang()).returnTo(partnerName)}<i className="ri-arrow-right-line text-lg leading-none" aria-hidden="true" />
+          </a>
+        ) : undefined}>
+          <div className="py-4 text-center" role="status">
+            <SdkResultMark tone={outcome.tone} />
+            <h1 className="sdk-h1 mt-6">{outcome.title}</h1>
+            <p className="sdk-lead mx-auto max-w-sm">{outcome.text}</p>
+          </div>
+          <ApplicantGovernmentVerification credential={credential} sessionId={sessionId} version={session.version} />
+        </SdkSheet>
+      </SdkShell>
     );
   }
   return (
