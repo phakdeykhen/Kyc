@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from kyc.api.schemas import FaceComparisonSummary, ResultDecision, ResultMRZ, SessionResult
 from kyc.db.models import KYCSession, Organization
-from kyc.db.partner_models import PartnerAuditLog, PartnerTestVerification
+from kyc.db.partner_models import PartnerTestVerification
 from kyc.domain.enums import SessionStatus
 from kyc.partners.playground import summarize
 from tests.partner_helpers import PortalCase
@@ -97,9 +97,7 @@ class PlaygroundTests(PortalCase):
         by_kind = {item["kind"]: item for item in listed["items"]}
         self.assertEqual((by_kind["FULL"]["status"], by_kind["FULL"]["decision"]), ("COMPLETED", "FAIL"))
         self.assertEqual((by_kind["LIVENESS"]["status"], by_kind["LIVENESS"]["error_code"]), ("FAILED", "SESSION_EXPIRED"))
-        with Session(self.engine) as db:
-            actions = [row.action for row in db.scalars(sa.select(PartnerAuditLog))]
-        self.assertEqual(actions.count("PLAYGROUND_RUN_FINISHED"), 2)
+        self.assertEqual((await self.audit_actions(browser)).count("PLAYGROUND_RUN_FINISHED"), 2)
 
     async def test_nfc_simulation_runs_the_real_verifier_and_is_labelled(self):
         browser, _ = await self.approved_partner()

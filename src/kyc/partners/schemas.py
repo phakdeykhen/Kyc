@@ -130,3 +130,11 @@ class ApplicationDecision(Strict):
 class PartnerDates(Strict):
     start: date | None = None
     end: date | None = None
+
+
+class QuotaUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    monthly_quota: int = Field(ge=0, le=100_000_000)
+    daily_limit: int = Field(ge=0, le=10_000_000)
+    requests_per_minute: int = Field(ge=1, le=100_000)
+    allowed_services: list[Literal[VERIFICATION_SERVICES]] = Field(max_length=5)  # type: ignore[valid-type]

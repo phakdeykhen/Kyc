@@ -115,6 +115,51 @@ Migration `0015_partner_portal` adds the partner tables (`partners`, `partner_ap
   UNTRUSTED_ISSUER, CLONED_CHIP, NO_ACTIVE_AUTHENTICATION. The server trust store is never used.
   The chip builder moved from `tests/nfc_fixtures.py` to `kyc.nfc.simulator`.
 
+## Phase 5 — Webhooks
+
+* `/api/partner/webhooks` wraps the existing signed outbox (`kyc.services.webhooks`): each
+  partner endpoint is a `webhook_endpoints` row in that environment's organization, with a
+  `partner_webhooks` row (name, environment) and `partner_webhook_events` for the subscription.
+* Create and `POST …/{id}/rotate-secret` (overlap 0–168 h, both signatures sent meanwhile) return
+  the `whsec_` signing secret once. `PATCH`, `DELETE`, `POST …/{id}/test` (a signed
+  `webhook.test` event), `GET …/{id}/deliveries?status=`, `GET …/deliveries/{d}/attempts` and
+  `POST …/deliveries/{d}/retry`. Delivery views never include the payload.
+* Signing: `KYC-Signature: t=<unix>,v1=<HMAC-SHA256(secret, "t.body")>`; receivers reject
+  timestamps older than 5 minutes and de-duplicate on `KYC-Event-ID`. Failed deliveries retry with
+  backoff (30 s → 12 h, 8 attempts). Production endpoints must use HTTPS; private targets are refused.
+
+## Phase 6 — API logs and usage
+
+* Every `/v1` request carrying the `X-Organization-ID` of a partner environment is recorded after
+  the response (`kyc.partners.usage.record`, called from the request middleware): method, route
+  template (never the raw path), status, latency, reason code, key display prefix, credential kind
+  and the caller's /24 (/48) network. Bodies, secrets, document images and biometrics are never
+  read. Recording failures are logged and never change the response.
+* Daily counters per environment: `ALL` and `service:<name>` in `partner_usage`. Calls refused for
+  quota or rate (`DAILY_QUOTA_EXCEEDED`, `MONTHLY_QUOTA_EXCEEDED`, `RATE_LIMITED`) are logged but not
+  counted, so a refusal never consumes quota.
+* `GET /api/partner/logs` (filters: environment, status `success|error|2xx|4xx|5xx`, method,
+  endpoint, request_id, `from`/`to` up to 92 days, paging) and `GET /api/partner/logs/{id}`
+  (`logs:read`). `GET /api/partner/usage` (`usage:read`): month/today consumption, per-service
+  breakdown and daily/weekly/monthly series.
+* Retention: `scripts/manage_partners.py logs purge [--days N]` deletes logs older than
+  `PARTNER_API_LOG_RETENTION_DAYS` (default 90). Run it daily from cron or a scheduled job.
+
+## Phase 7 — Quotas
+
+* Enforced in `_provisioned_key` for partner organizations, before the request runs:
+  services not enabled for the environment → 403 `SERVICE_NOT_ENABLED` (document upload needs OCR
+  or MRZ; selfie FACE_MATCH; liveness LIVENESS; NFC NFC), daily limit → 429
+  `DAILY_QUOTA_EXCEEDED` with `Retry-After`, monthly quota → 429 `MONTHLY_QUOTA_EXCEEDED`. The
+  per-minute limit is the lower of the key's and the environment's `requests_per_minute`.
+  Session client tokens (the person capturing in the hosted flow) are logged and counted but not
+  refused, so a verification in progress is never cut off.
+* Superadmins: `GET /api/admin/partners/{id}/quotas` and
+  `PUT /api/admin/partners/{id}/quotas/{SANDBOX|PRODUCTION}` (monthly_quota, daily_limit ≤ monthly,
+  requests_per_minute, allowed_services). Changes apply on the next call, also set the
+  organization's `daily_session_quota`, and are audited as `QUOTA_UPDATED` with old and new values.
+* Portal pages: Webhooks, API logs, Usage & quotas; the admin partner page has a quota editor.
+
 ## Running the portal locally
 
 1. Apply migrations and grants: `PYTHONPATH=src .venv/bin/python scripts/bootstrap_local.py`.
@@ -146,9 +191,14 @@ and cross-partner isolation.
 IP restrictions, rotation with and without grace, revocation, roles, IDOR and the generated
 documentation. `tests/test_partner_playground.py` covers test applicants, real sandbox session
 runs, run completion from the session outcome, every NFC simulation scenario and isolation.
+`tests/test_partner_webhooks.py` covers show-once secrets, validation, signed test deliveries,
+attempts, retry and isolation. `tests/test_partner_usage.py` covers logging without secrets or raw
+paths, counters, log search and detail, daily/monthly/service/per-minute quotas, audited admin
+quota changes, permissions, isolation and retention.
 
 Live PostgreSQL: `TEST_DATABASE_URL=…/<name>_test python -m unittest tests.test_partner_postgres` checks
 partner RLS directly. The HTTP partner tests can also run against a migrated database with the
 app running as the restricted role (RLS enforced): set `PORTAL_TEST_APP_URL` (kyc_app) and
-`PORTAL_TEST_OWNER_URL` (migrator, used only for seeding and assertions). A few assertions count
-rows globally, so use an empty database.
+`PORTAL_TEST_OWNER_URL` (migrator, used only for seeding and assertions). Two assertions in
+`test_partner_accounts` count platform notifications and applications globally, so run that
+module on an empty database.

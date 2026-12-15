@@ -297,13 +297,13 @@ def endpoints(app: FastAPI, base_url: str) -> list[dict]:
 ERRORS = [
     {"status": 400, "meaning": "Bad request", "detail": "A header is missing or malformed, e.g. X-Organization-ID is not a UUID."},
     {"status": 401, "meaning": "Not authenticated", "detail": "The API key is missing, unknown, revoked, expired, or belongs to the other environment (kyc_test_ keys only work in the sandbox, kyc_live_ keys only in production)."},
-    {"status": 403, "meaning": "Not allowed", "detail": "The key lacks the scope the endpoint needs, the request came from a network outside the key's IP allow-list, or the account is suspended."},
+    {"status": 403, "meaning": "Not allowed", "detail": "The key lacks the scope the endpoint needs, the request came from a network outside the key's IP allow-list, the verification service (e.g. NFC) is not enabled for this environment, or the account is suspended."},
     {"status": 404, "meaning": "Not found", "detail": "The resource does not exist in this environment. IDs from one environment never resolve in another."},
     {"status": 409, "meaning": "Conflict", "detail": "The session is not in a state that allows this step, or an Idempotency-Key was reused with a different request."},
     {"status": 411, "meaning": "Length required", "detail": "Send a Content-Length header with every POST, PUT and PATCH."},
     {"status": 413, "meaning": "Too large", "detail": "The upload is over the size limit (reason_code FILE_TOO_LARGE)."},
     {"status": 422, "meaning": "Validation failed", "detail": "detail is a list of {loc, msg, type}; submitted values are never echoed back."},
-    {"status": 429, "meaning": "Rate limited", "detail": "Wait for the number of seconds in the Retry-After header."},
+    {"status": 429, "meaning": "Rate or quota limit", "detail": "The per-minute rate limit or the daily quota was reached: wait for the seconds in Retry-After (the daily quota resets at 00:00 UTC). When the monthly quota is used up, calls are refused until the next month or until the quota is raised."},
     {"status": 503, "meaning": "Temporarily unavailable", "detail": "Retry with backoff. Body: {detail, reason_code, result: TECHNICAL_ERROR, retry_allowed: true}."},
 ]
 
@@ -329,7 +329,8 @@ def guides(settings) -> list[dict]:
         {"id": "rate-limits", "title": "Rate limits and quotas", "body": [
             f"Each key has its own per-minute limit, capped by your environment's limit (sandbox {settings.sandbox_requests_per_minute}/min, production {settings.production_requests_per_minute}/min by default).",
             f"Monthly and daily quotas apply per environment (sandbox defaults {settings.sandbox_monthly_quota}/month and {settings.sandbox_daily_limit}/day).",
-            "When a limit is reached the API answers 429 with Retry-After."]},
+            "When a limit is reached the API answers 429 (with Retry-After for the per-minute and daily limits). Refused calls do not count toward your quota.",
+            "Usage, remaining quota and the services enabled for each environment are on the Usage & quotas page."]},
         {"id": "uploads", "title": "Uploads", "body": [
             f"Document images up to {settings.max_capture_bytes // 1_000_000} MB, selfies up to {settings.max_selfie_bytes // 1_000_000} MB, JPEG or PNG, sent as multipart/form-data with a Content-Length.",
             "Passports use side DATA_PAGE; ID cards use FRONT and BACK."]},

@@ -116,10 +116,18 @@ def _provisioned_key(request: Request, api_key: str, organization_id: UUID) -> T
         networks = tuple(row.allowed_cidrs or ())
         if not address_allowed(request.client.host if request.client else None, networks):
             raise refuse(request, 403, "API_KEY_NETWORK_DENIED", "This API key is not allowed from this network.")
+        rate_limit = row.rate_limit_per_minute
+        if organization.partner_id is not None:
+            from kyc.partners.usage import QuotaRefusal, enforce
+            try:
+                rate_limit = enforce(db, organization, request.url.path, rate_limit)
+            except QuotaRefusal as refusal:
+                raise refuse(request, refusal.status, refusal.reason, refusal.detail,
+                             {"Retry-After": str(refusal.retry_after)} if refusal.retry_after else None) from None
         if row.last_used_at is None or _aware(row.last_used_at) <= now - LAST_USED_RESOLUTION:
             row.last_used_at = now
         return TenantContext(organization_id, actor_id=f"api_key:{row.id}", scopes=frozenset(row.scopes) & ALL_SCOPES,
-                             credential_id=row.id, rate_limit=row.rate_limit_per_minute, allowed_networks=networks,
+                             credential_id=row.id, rate_limit=rate_limit, allowed_networks=networks,
                              expires_at=_aware(row.expires_at) if row.expires_at else None,
                              application_id=row.application_id)
 

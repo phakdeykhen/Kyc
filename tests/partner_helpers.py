@@ -3,7 +3,7 @@
 import base64
 import os
 import unittest
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
@@ -132,6 +132,14 @@ class PortalCase(unittest.IsolatedAsyncioTestCase):
         code, me, _ = await browser.get("/api/partner/auth/me")
         self.assertEqual(code, 200, me)
         return str(me["environments"][environment]["organization_id"])
+
+    async def audit_actions(self, browser: Browser) -> list[str]:
+        """This partner's audit actions (tests can share one live database)."""
+        import sqlalchemy as sa
+        from kyc.db.partner_models import PartnerAuditLog
+        code, me, _ = await browser.get("/api/partner/auth/me")
+        with Session(self.engine) as db:
+            return list(db.scalars(sa.select(PartnerAuditLog.action).where(PartnerAuditLog.partner_id == UUID(me["partner"]["id"]))))
 
     async def sandbox_key(self, browser: Browser, **overrides) -> tuple[dict, str]:
         body = {"environment": "SANDBOX", "name": "Backend server"} | overrides
