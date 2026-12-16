@@ -152,6 +152,21 @@ class MetadataReaderTests(unittest.TestCase):
         buffer = BytesIO()
         image.save(buffer, "PNG", pnginfo=info)
         self.assertEqual(metadata.read(buffer.getvalue()), (None, True, None))
+        # An unedited iPhone photo: Adobe's photoshop namespace in XMP is not an editor.
+        info = PngInfo()
+        info.add_itxt("XML:com.adobe.xmp", '<x:xmpmeta xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/"><rdf:Description '
+                      'xmp:CreatorTool="27.3" photoshop:DateCreated="2026-12-16T16:54:00"/></x:xmpmeta>')
+        buffer = BytesIO()
+        image.save(buffer, "PNG", pnginfo=info)
+        self.assertEqual(metadata.read(buffer.getvalue()), (None, False, None))
+        # Edited files name the editor in CreatorTool or the history's softwareAgent.
+        for xmp in ('<rdf:Description xmp:CreatorTool="Adobe Photoshop 25.1 (Windows)"/>',
+                    '<stEvt:softwareAgent>Snapseed 2.0</stEvt:softwareAgent>'):
+            info = PngInfo()
+            info.add_itxt("XML:com.adobe.xmp", f'<x:xmpmeta>{xmp}</x:xmpmeta>')
+            buffer = BytesIO()
+            image.save(buffer, "PNG", pnginfo=info)
+            self.assertIn(metadata.read(buffer.getvalue())[0], ("photoshop", "snapseed"))
         plain = BytesIO()
         Image.new("RGB", (8, 8)).save(plain, "JPEG")
         self.assertEqual(metadata.read(plain.getvalue()), (None, False, None))
