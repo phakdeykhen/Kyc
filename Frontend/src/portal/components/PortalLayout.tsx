@@ -4,7 +4,8 @@ import { ChevronsLeft, ChevronsRight, Moon, Sun } from "lucide-react";
 import { AVAILABLE_ROUTES, NAV } from "../nav";
 import { usePortal } from "../usePortal";
 import { Spinner } from "./ui";
-import PortalHeader, { CompanyAvatar } from "./PortalHeader";
+import PortalHeader from "./PortalHeader";
+import { KycBadge, KycMark } from "./KycMark";
 
 export function PortalFrame({ children }: { children: ReactNode }) {
   const { theme } = usePortal();
@@ -41,8 +42,8 @@ export default function PortalLayout() {
       <div className="p-shell">
         <aside className={`p-sidebar ${collapsed ? "collapsed" : ""} ${mobileOpen ? "mobile-open" : ""}`} aria-label="Partner portal navigation">
           <div className="p-sidebar-head">
-            <CompanyAvatar partner={me.partner} size={34} square />
-            <span className="p-brand">KYC Partners<small>{me.partner.company_name}</small></span>
+            <span className="p-brand-mark"><KycBadge height={32} title="KYC" /><KycMark size={34} title="KYC" /></span>
+            <span className="p-brand">Partners<small>{me.partner.company_name}</small></span>
           </div>
           <nav className="p-nav">
             {NAV.map((group) => {
