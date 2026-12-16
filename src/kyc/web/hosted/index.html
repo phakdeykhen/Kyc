@@ -6,14 +6,51 @@
   <title>Verify your identity</title>
   <link rel="stylesheet" href="/verify-assets/capture.css">
 </head>
-<body>
+<body class="hosted">
   <header class="bar">
     <strong id="tenant-name">Identity verification</strong>
     <span id="environment-label" class="tag">Secure capture</span>
   </header>
 
   <main class="layout">
-<section class="panel" id="setup"><h1>Verify your identity</h1><p id="hosted-notice" role="status">Loading secure session…</p></section>
+    <div class="stepbar" id="stepbar" hidden>
+      <span class="step-word" id="step-word">Step</span>
+      <span class="step-ring" id="step-ring" style="--p: 0"><b id="step-num">1/3</b></span>
+      <span class="step-name" id="step-name"></span>
+    </div>
+
+    <section class="panel" id="setup"><h1>Verify your identity</h1><p id="hosted-notice" role="status">Loading secure session…</p></section>
+
+    <section class="panel" id="intro" aria-labelledby="intro-title" hidden>
+      <h1 id="intro-title" class="center">Your identity document</h1>
+      <p class="muted center" id="intro-text">Have this document ready. You'll photograph it, then take a selfie and a short movement check.</p>
+      <div class="choice" role="radiogroup" aria-labelledby="intro-title">
+        <div class="choice-row" role="radio" aria-checked="true"><span class="doc-icon" aria-hidden="true"></span><span id="intro-doc">ID card</span><span class="radio on" aria-hidden="true"></span></div>
+      </div>
+      <ul class="intro-steps" id="intro-steps"></ul>
+      <button type="button" class="primary wide" id="intro-continue">Continue</button>
+    </section>
+
+    <section class="panel" id="capture" aria-labelledby="capture-title" hidden>
+      <h1 id="capture-title">2. Capture <span id="side-label">FRONT</span></h1>
+      <p class="muted center hosted-only" id="capture-lead">Make sure every detail on the photo is visible and easy to read.</p>
+      <ol class="sides" id="sides"></ol>
+      <div class="stage">
+        <video id="video" playsinline muted></video>
+        <div class="frame" id="frame" aria-hidden="true"><span></span></div>
+        <p class="hint" id="hint" role="status">Starting camera…</p>
+      </div>
+      <label class="consent">
+        <input type="checkbox" id="document-consent">
+        <span>I consent to processing photos of my identity document and the details read from it to verify my identity. They are encrypted and subject to this session's retention policy.</span>
+      </label>
+      <div class="actions">
+        <button type="button" class="primary" id="shoot" disabled>Take photo</button>
+        <label class="secondary file">Upload a photo<input type="file" id="file" accept="image/jpeg,image/png,image/webp"></label>
+      </div>
+      <p class="muted small">Place the document on a plain, darker surface. Keep all four corners inside the frame, avoid glare, and hold the phone parallel to the document.</p>
+    </section>
+
     <section class="panel" id="selfie" aria-labelledby="selfie-title" hidden>
       <h1 id="selfie-title">3. Capture your face</h1>
       <p class="muted">Use a recent photo of yourself. Face the camera, keep both eyes visible, remove anything covering your face, and use even light.</p>
@@ -70,38 +107,23 @@
     </section>
 
     <section class="panel" id="processing" aria-labelledby="processing-title" hidden>
+      <span class="spinner hosted-only" aria-hidden="true"></span>
       <h1 id="processing-title">Checking your document</h1>
       <p id="processing-info" class="muted" role="status">Please wait while your document is processed.</p>
       <button type="button" class="secondary" id="refresh-session">Check progress</button>
     </section>
 
-    <section class="panel" id="capture" aria-labelledby="capture-title" hidden>
-      <h1 id="capture-title">2. Capture <span id="side-label">FRONT</span></h1>
-      <ol class="sides" id="sides"></ol>
-      <div class="stage">
-        <video id="video" playsinline muted></video>
-        <div class="frame" id="frame" aria-hidden="true"><span></span></div>
-        <p class="hint" id="hint" role="status">Starting camera…</p>
-      </div>
-      <label class="consent">
-        <input type="checkbox" id="document-consent">
-        <span>I consent to processing photos of my identity document and the details read from it to verify my identity. They are encrypted and subject to this session's retention policy.</span>
-      </label>
-      <div class="actions">
-        <button type="button" class="primary" id="shoot" disabled>Take photo</button>
-        <label class="secondary file">Upload a photo<input type="file" id="file" accept="image/jpeg,image/png,image/webp"></label>
-      </div>
-      <p class="muted small">Place the document on a plain, darker surface. Keep all four corners inside the frame, avoid glare, and hold the phone parallel to the document.</p>
-    </section>
-
     <section class="panel" id="result" aria-labelledby="result-title" hidden>
+      <span class="finish-icon" id="finish-icon" aria-hidden="true" hidden></span>
       <h1 id="result-title">Result</h1>
       <div id="verdict" class="verdict" role="status"></div>
       <ul id="instructions" class="instructions"></ul>
       <dl id="scores" class="scores"></dl>
       <p id="next" class="muted"></p>
     </section>
+    <a class="panel" id="return-link" hidden>Return to the service</a>
   </main>
-  <p class="panel" id="hosted-recovery">Connection lost? Reload this page to continue while your capture token is valid.</p><a class="panel" id="return-link" hidden>Return to the service</a><script src="/verify-assets/capture.js"></script>
+  <p id="hosted-recovery">Connection lost? Reload this page to continue while your capture token is valid.</p>
+  <script src="/verify-assets/capture.js"></script>
 </body>
 </html>
