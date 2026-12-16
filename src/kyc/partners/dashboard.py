@@ -131,7 +131,8 @@ ACTIVITY_LABELS = {
     "WEBHOOK_CREATED": "Webhook added", "WEBHOOK_UPDATED": "Webhook changed", "WEBHOOK_DELETED": "Webhook removed",
     "WEBHOOK_SECRET_ROTATED": "Webhook signing secret rotated", "WEBHOOK_TEST_SENT": "Test webhook sent",
     "WEBHOOK_RETRIED": "Webhook delivery retried", "ENVIRONMENT_PROVISIONED": "Environment provisioned",
-    "TEST_VERIFICATION_RUN": "Test verification", "PROFILE_UPDATED": "Company profile changed",
+    "TEST_VERIFICATION_RUN": "Test verification", "PROFILE_UPDATED": "Company profile changed", "PROFILE_LOGO_UPDATED": "Company logo changed",
+    "PROFILE_LOGO_REMOVED": "Company logo removed",
     "SECURITY_SETTINGS_UPDATED": "Security settings changed", "GO_LIVE_SUBMITTED": "Go Live request submitted",
     "QUOTA_UPDATED": "Quota changed by the platform", "MEMBER_INVITED": "Team member invited", "MEMBER_ROLE_CHANGED": "Team role changed", "MEMBER_REMOVED": "Team member removed",
 }

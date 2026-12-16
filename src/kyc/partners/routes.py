@@ -7,7 +7,11 @@ need `X-Portal-Request: 1`. A partner only ever sees rows of its own partner_id.
 import math
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from datetime import datetime, timezone
+from io import BytesIO
+
+from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile
+from PIL import Image, UnidentifiedImageError
 import sqlalchemy as sa
 
 from kyc.api.dependencies import refuse
@@ -139,6 +143,63 @@ def update_profile(body: ProfileUpdate, portal: PartnerPortal):
         setattr(partner, field, value)
     service.audit(portal.db, partner.id, "PARTNER_USER", portal.actor.actor_id, "PROFILE_UPDATED",
                   request=portal.request, target_type="partner", target_id=partner.id, fields=sorted(changes))
+    return service.partner_view(partner)
+
+
+LOGO_MAX_BYTES = 2 * 1024 * 1024
+LOGO_SIDE = 256
+LOGO_FORMATS = {"PNG", "JPEG", "WEBP", "GIF"}
+
+
+def _logo_png(data: bytes) -> bytes:
+    """Decode a raster image and re-encode it as a small PNG: no SVG, no metadata, no polyglot payloads."""
+    try:
+        with Image.open(BytesIO(data)) as image:
+            if image.format not in LOGO_FORMATS:
+                raise HTTPException(422, detail="Upload a PNG, JPEG, WebP or GIF image.")
+            if image.width * image.height > 25_000_000:
+                raise HTTPException(422, detail="The image is too large.")
+            image.load()
+            image = image.convert("RGBA")
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        raise HTTPException(422, detail="The file is not a readable image.") from None
+    image.thumbnail((LOGO_SIDE, LOGO_SIDE), Image.Resampling.LANCZOS)
+    out = BytesIO()
+    image.save(out, format="PNG", optimize=True)
+    return out.getvalue()
+
+
+@router.get("/profile/logo")
+def profile_logo(portal: PartnerPortal):
+    partner = portal.db.get(Partner, portal.actor.partner_id)
+    if partner.logo_png is None:
+        raise HTTPException(404, detail="No logo uploaded.")
+    return Response(partner.logo_png, media_type="image/png")
+
+
+@router.put("/profile/logo")
+async def upload_profile_logo(file: Annotated[UploadFile, File()], portal: PartnerPortal):
+    portal.require("settings:manage")
+    data = await file.read(LOGO_MAX_BYTES + 1)
+    if len(data) > LOGO_MAX_BYTES:
+        raise HTTPException(413, detail="The logo must be 2 MB or smaller.")
+    png = _logo_png(data)
+    partner = portal.db.get(Partner, portal.actor.partner_id)
+    partner.logo_png = png
+    partner.logo_updated_at = datetime.now(timezone.utc)
+    service.audit(portal.db, partner.id, "PARTNER_USER", portal.actor.actor_id, "PROFILE_LOGO_UPDATED",
+                  request=portal.request, target_type="partner", target_id=partner.id)
+    return service.partner_view(partner)
+
+
+@router.delete("/profile/logo")
+def delete_profile_logo(portal: PartnerPortal):
+    portal.require("settings:manage")
+    partner = portal.db.get(Partner, portal.actor.partner_id)
+    partner.logo_png = None
+    partner.logo_updated_at = None
+    service.audit(portal.db, partner.id, "PARTNER_USER", portal.actor.actor_id, "PROFILE_LOGO_REMOVED",
+                  request=portal.request, target_type="partner", target_id=partner.id)
     return service.partner_view(partner)
 
 

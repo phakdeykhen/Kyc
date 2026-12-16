@@ -14,6 +14,7 @@ export interface Partner {
   status: "PENDING" | "ACTIVE" | "REJECTED" | "SUSPENDED";
   production_status: "NOT_REQUESTED" | "SUBMITTED" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "SUSPENDED";
   plan: string;
+  logo_url: string | null;
   created_at: string;
 }
 

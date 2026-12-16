@@ -244,3 +244,45 @@ class TenantIsolationTests(PortalCase):
         self.assertEqual(code, 200)
         _, bob_profile, _ = await bob.get("/api/partner/profile")
         self.assertNotEqual(bob_profile["contact_name"], "Alice Changed")
+
+
+def _multipart(name: str, filename: str, data: bytes, content_type: str) -> tuple[bytes, str]:
+    boundary = "kyc-test-boundary"
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{filename}\"\r\n"
+            f"Content-Type: {content_type}\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
+    return body, f"multipart/form-data; boundary={boundary}"
+
+
+class CompanyLogoTests(PortalCase):
+    async def test_logo_is_re_encoded_served_to_its_partner_only_and_removable(self):
+        from io import BytesIO
+        from PIL import Image
+        alice, _ = await self.approved_partner()
+        bob, _ = await self.approved_partner()
+        source = BytesIO()
+        Image.new("RGB", (900, 600), (20, 120, 220)).save(source, format="JPEG")
+        raw, content_type = _multipart("file", "logo.jpg", source.getvalue(), "image/jpeg")
+        code, profile, _ = await alice.request("/api/partner/profile/logo", "PUT", raw=raw, content_type=content_type)
+        self.assertEqual(code, 200, profile)
+        self.assertTrue(profile["logo_url"].startswith("/api/partner/profile/logo?v="))
+        code, png, headers = await alice.get(profile["logo_url"])
+        self.assertEqual((code, headers["content-type"]), (200, "image/png"))
+        with Image.open(BytesIO(png)) as image:
+            self.assertEqual((image.format, max(image.size)), ("PNG", 256))
+        _, me, _ = await alice.get("/api/partner/auth/me")
+        self.assertEqual(me["partner"]["logo_url"], profile["logo_url"])
+        code, _, _ = await bob.get("/api/partner/profile/logo")
+        self.assertEqual(code, 404, "Another partner's logo is never served")
+        code, profile, _ = await alice.delete("/api/partner/profile/logo")
+        self.assertEqual((code, profile["logo_url"]), (200, None))
+
+    async def test_non_images_and_svg_are_refused(self):
+        alice, _ = await self.approved_partner()
+        for filename, data, kind in (("logo.svg", b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>", "image/svg+xml"),
+                                     ("logo.png", b"not really a png", "image/png")):
+            raw, content_type = _multipart("file", filename, data, kind)
+            code, _, _ = await alice.request("/api/partner/profile/logo", "PUT", raw=raw, content_type=content_type)
+            self.assertEqual(code, 422, filename)
+        code, _, _ = await alice.request("/api/partner/profile/logo", "PUT", raw=b"", content_type="multipart/form-data; boundary=x",
+                                         csrf=False)
+        self.assertIn(code, (401, 403), "Uploads need the portal CSRF header")
