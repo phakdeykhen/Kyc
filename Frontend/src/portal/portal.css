@@ -530,3 +530,15 @@
 .p-sidebar.collapsed .p-brand-mark .p-kyc-badge { display: none; }
 .p-sidebar.collapsed .p-brand-mark .p-kyc-mark { display: block; }
 .p-sidebar-head .p-brand { font-size: 15px; }
+
+/* Documentation: use the width on large screens, full endpoint paths in the menu, tidy lists */
+.portal .p-content:has(.p-docs) { max-width: 1440px; }
+.portal .p-docs { grid-template-columns: 300px minmax(0, 1fr); gap: 20px; }
+.portal .p-docs-nav.p-card-pad { padding: 16px 12px; }
+.portal .p-docs-nav a { align-items: flex-start; gap: 8px; padding: 6px 10px; border-radius: 10px; white-space: normal; overflow: visible; line-height: 1.35; }
+.portal .p-docs-nav .p-method { flex: none; margin-top: 1px; }
+.p-docs-path { min-width: 0; overflow-wrap: anywhere; font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 12px; }
+.p-doc-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; line-height: 1.6; }
+.p-doc-list li { position: relative; padding-left: 18px; }
+.p-doc-list li::before { content: ""; position: absolute; left: 4px; top: 0.62em; width: 6px; height: 6px; border-radius: 50%; background: var(--p-accent); }
+.portal .p-docs section h2 { margin-bottom: 8px; }

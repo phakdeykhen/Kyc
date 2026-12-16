@@ -127,7 +127,7 @@ export default function DocsPage() {
             <div key={group}>
               <div className="p-nav-label" style={{ marginTop: 10 }}>{group}</div>
               {endpoints.filter((item) => item.group === group).map((item) => (
-                <a key={item.id} href={`#${item.id}`}><span className={`p-method ${item.method}`} style={{ minWidth: 40, fontSize: 9 }}>{item.method}</span> {item.path.replace("/v1", "")}</a>
+                <a key={item.id} href={`#${item.id}`}><span className={`p-method ${item.method}`} style={{ minWidth: 40, fontSize: 9 }}>{item.method}</span><span className="p-docs-path">{item.path.replace("/v1", "")}</span></a>
               ))}
             </div>
           ))}
@@ -137,7 +137,7 @@ export default function DocsPage() {
           {guides.map((guide) => (
             <section key={guide.id} id={`guide-${guide.id}`} className="p-card p-card-pad">
               <h2 style={{ marginTop: 0 }}>{guide.title}</h2>
-              <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>{guide.body.map((line) => <li key={line}>{line}</li>)}</ul>
+              <ul className="p-doc-list">{guide.body.map((line) => <li key={line}>{line}</li>)}</ul>
               {guide.id === "authentication" && (
                 <div className="p-stack" style={{ marginTop: 12 }}>
                   {data.authentication.headers.map((header) => <div key={header.name} className="p-small"><code>{header.name}</code> — {header.description}</div>)}
@@ -156,7 +156,7 @@ export default function DocsPage() {
             <section id="webhooks" className="p-card p-card-pad p-stack">
               <h2 style={{ margin: 0 }}>Webhooks</h2>
               <p className="p-muted" style={{ margin: 0 }}>Every delivery is signed: <code>{data.webhooks.format}</code></p>
-              <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>{data.webhooks.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
+              <ul className="p-doc-list">{data.webhooks.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
               <p className="p-small p-muted" style={{ margin: 0 }}>
                 Headers: {data.webhooks.headers.map((header) => <code key={header} style={{ marginRight: 6 }}>{header}</code>)}<br />
                 Failed deliveries are retried after {data.webhooks.retry_schedule_seconds.map(duration).join(", ")}.
