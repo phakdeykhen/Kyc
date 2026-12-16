@@ -65,3 +65,16 @@ class KycApi {
     return null;
   }
 }
+
+final _uuid = RegExp(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}');
+final _key = RegExp(r'kyc_(?:test|live)_[A-Za-z0-9_-]+');
+final _url = RegExp(r'https?://[^\s/]+(?::\d+)?');
+
+/// The Organization ID inside pasted text (labels, spaces and invisible characters ignored).
+String? findOrganizationId(String text) => _uuid.firstMatch(text)?.group(0)?.toLowerCase();
+
+/// The API key inside pasted text.
+String? findApiKey(String text) => _key.firstMatch(text)?.group(0);
+
+/// The server origin inside pasted text; "https://host/v1" becomes "https://host".
+String? findServer(String text) => _url.firstMatch(text)?.group(0);

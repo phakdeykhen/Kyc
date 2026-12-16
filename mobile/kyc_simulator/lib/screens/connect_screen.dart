@@ -29,6 +29,19 @@ class _ConnectScreenState extends State<ConnectScreen> {
           ? 'local'
           : 'custom';
 
+  /// Pasting the portal's whole "Key / API base URL / X-Organization-ID" block into any field fills them all.
+  void _spread(String text) {
+    final key = findApiKey(text), org = findOrganizationId(text), server = findServer(text);
+    final several = [key, org, server].where((item) => item != null).length > 1;
+    setState(() {
+      if (several) {
+        if (key != null) _key.text = key;
+        if (org != null) _org.text = org;
+        if (server != null) _server.text = server;
+      }
+    });
+  }
+
   bool get _ready => _server.text.trim().isNotEmpty && _org.text.trim().isNotEmpty && _key.text.trim().isNotEmpty;
 
   Future<void> _connect() async {
@@ -111,14 +124,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   onPressed: () => setState(() => _hidden = !_hidden),
                 ),
               ),
-              onChanged: (_) => setState(() {}),
+              onChanged: _spread,
             ),
             const SizedBox(height: 16),
             TextField(
               controller: _org,
               autocorrect: false,
-              decoration: const InputDecoration(labelText: 'Organization ID *', helperText: 'Shown on the API keys page, Sandbox tab.'),
-              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'Organization ID *', helperText: 'X-Organization-ID on the API keys page, Sandbox tab.'),
+              onChanged: _spread,
             ),
             const SizedBox(height: 20),
             Text('Server', style: text.labelLarge),
@@ -142,7 +155,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
               keyboardType: TextInputType.url,
               autocorrect: false,
               decoration: const InputDecoration(labelText: 'Server address'),
-              onChanged: (_) => setState(() {}),
+              onChanged: _spread,
             ),
             const SizedBox(height: 24),
             FilledButton.tonal(

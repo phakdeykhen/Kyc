@@ -70,13 +70,14 @@ class AppState extends ChangeNotifier {
 
   /// Checks the key against the server, then keeps it. Live keys are refused.
   Future<void> connect(String server, String organizationId, String apiKey) async {
-    final cleanServer = server.trim().replaceAll(RegExp(r'/+$'), '');
-    final key = apiKey.trim(), org = organizationId.trim();
+    final cleanServer = findServer(server);
+    final key = findApiKey(apiKey) ?? '', org = findOrganizationId(organizationId);
+    if (cleanServer == null) throw ApiException(0, 'Enter the server address, e.g. https://kyc.opssolution.tech.');
     if (!key.startsWith(sandboxKeyPrefix)) {
       throw ApiException(0, 'Use a sandbox key (it starts with $sandboxKeyPrefix). Live keys must never be put on a phone.');
     }
-    if (!RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(org)) {
-      throw ApiException(0, 'The Organization ID is the UUID shown on the API keys page.');
+    if (org == null) {
+      throw ApiException(0, 'The Organization ID is the UUID shown on the API keys page (X-Organization-ID).');
     }
     final candidate = KycApi(baseUrl: cleanServer, organizationId: org, apiKey: key);
     final organization = await candidate.organization();
