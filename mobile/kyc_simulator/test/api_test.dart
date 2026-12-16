@@ -52,5 +52,15 @@ void main() {
     expect(seen.headers['X-Organization-ID'], 'o1');
   });
 
+  test('finds key, organization and server in pasted text', () {
+    const pasted = 'KYC testing\n\nKey: kyc_test_abc_DEF-123\n\nAPI base URL: https://kyc.opssolution.tech/v1\n'
+        'X-Organization-ID: \u200be6b6ac3a-9295-4412-a079-e88431ce3280\u00a0';
+    expect(findApiKey(pasted), 'kyc_test_abc_DEF-123');
+    expect(findOrganizationId(pasted), 'e6b6ac3a-9295-4412-a079-e88431ce3280');
+    expect(findServer(pasted), 'https://kyc.opssolution.tech');
+    expect(findServer('http://10.0.2.2:8000/'), 'http://10.0.2.2:8000');
+    expect(findOrganizationId('b6ac3a-9295'), isNull);
+  });
+
   test('flags', () => expect(flag('KH'), '🇰🇭'));
 }
