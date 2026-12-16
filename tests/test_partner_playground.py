@@ -155,6 +155,10 @@ class SummaryTests(PortalCase):
         self.assertEqual(decision, "FAIL")
         self.assertEqual(summary["face_match"]["score"], .61)
         self.assertNotIn("identity", summary)
+        # Partner-facing results withhold the raw similarity (score None); History must still load.
+        result.face_comparison = result.face_comparison.model_copy(update={"score": None})
+        decision, summary = summarize("FACE_MATCH", result, True)
+        self.assertEqual((decision, summary["face_match"]["score"], summary["face_match"]["result"]), ("PASS", None, "PASS"))
 
     async def test_invalid_session_run_explains_why(self):
         browser, _ = await self.approved_partner()

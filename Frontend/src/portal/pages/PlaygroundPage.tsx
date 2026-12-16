@@ -36,7 +36,7 @@ interface RunResult {
   checks?: Record<string, string>;
   document?: { type: string; country: string | null; expiry_status: string } | null;
   mrz?: { format: string; mrz_valid: boolean; field_consistency: Record<string, string> } | null;
-  face_match?: { score: number; result: string; model: string; calibrated: boolean } | null;
+  face_match?: { score: number | null; result: string; model: string; calibrated: boolean } | null;
   liveness?: string | null;
   decision?: { result: string; reason_codes: string[]; policy_version: string } | null;
   // Simulated NFC runs
@@ -150,7 +150,7 @@ function ResultDetails({ run, thresholds }: { run: Run; thresholds?: { pass: num
       <dt>Session status</dt><dd><StatusBadge status={result.session_status} /></dd>
       {result.document && <><dt>Document</dt><dd>{humanize(result.document.type)}, expiry {result.document.expiry_status.toLowerCase()}</dd></>}
       {mrz && <><dt>MRZ</dt><dd>{mrz.format}, check digits {mrz.mrz_valid ? "valid" : "invalid"}{Object.keys(mrz.field_consistency).length > 0 && ` · ${Object.entries(mrz.field_consistency).map(([key, value]) => `${humanize(key)}: ${value}`).join(", ")}`}</dd></>}
-      {face && <><dt>Face match</dt><dd>Score {face.score.toFixed(3)} → <StatusBadge status={face.result} /> {thresholds && <span className="p-small p-muted">(pass ≥ {thresholds.pass}, fail &lt; {thresholds.fail}; {face.calibrated ? "calibrated" : "uncalibrated"} {face.model})</span>}</dd></>}
+      {face && <><dt>Face match</dt><dd>{face.score != null && <>Score {face.score.toFixed(3)} → </>}<StatusBadge status={face.result} /> {thresholds && <span className="p-small p-muted">(pass ≥ {thresholds.pass}, fail &lt; {thresholds.fail}; {face.calibrated ? "calibrated" : "uncalibrated"} {face.model})</span>}</dd></>}
       {result.liveness && <><dt>Liveness</dt><dd><StatusBadge status={result.liveness} /></dd></>}
       {decision && <><dt>Risk decision</dt><dd><StatusBadge status={decision.result} /> {decision.reason_codes.join(", ")} <span className="p-small p-muted">({decision.policy_version})</span></dd></>}
       {Object.keys(checks).length > 0 && <><dt>All checks</dt><dd className="p-small">{Object.entries(checks).map(([key, value]) => `${humanize(key)}: ${value}`).join(" · ")}</dd></>}
