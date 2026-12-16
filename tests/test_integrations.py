@@ -56,6 +56,30 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(code, (200, 201), row)
         return row
 
+    async def test_console_session_links_open_the_hosted_page(self):
+        """Console, "continue on phone" and portal playground links use /v1/kyc/sessions (no hosted
+        binding); the hosted page still loads them with the session's client token only."""
+        code, created, _ = await call(self.app, "/v1/kyc/sessions", "POST", self.payload, self.headers)
+        self.assertEqual(code, 201, created)
+        session_id = created["session_id"]
+        code, issued, _ = await call(self.app, f"/v1/kyc/{session_id}/client-token", "POST", {}, self.headers)
+        self.assertEqual(code, 201, issued)
+        capture = {"X-Organization-ID": str(self.org), "Authorization": "Bearer " + issued["client_token"]}
+        code, context, _ = await call(self.app, f"/v1/verification-sessions/{session_id}/capture-context", headers=capture)
+        self.assertEqual(code, 200, context)
+        with Session(self.engine) as db:
+            name = db.get(Organization, self.org).name
+        self.assertEqual((context["branding"]["display_name"], context["locale"], context["return_url"]), (name, "en", None))
+        self.assertEqual(context["required_sides"], ["FRONT", "BACK"])
+        code, status, _ = await call(self.app, f"/v1/verification-sessions/{session_id}/capture-status", headers=capture)
+        self.assertEqual((code, status["status"]), (200, "CREATED"), status)
+        # Another session's token still cannot read this one.
+        code, other, _ = await call(self.app, "/v1/kyc/sessions", "POST", self.payload, self.headers)
+        code, other_token, _ = await call(self.app, f"/v1/kyc/{other['session_id']}/client-token", "POST", {}, self.headers)
+        stranger = capture | {"Authorization": "Bearer " + other_token["client_token"]}
+        code, _, _ = await call(self.app, f"/v1/verification-sessions/{session_id}/capture-context", headers=stranger)
+        self.assertIn(code, (401, 403))
+
     async def test_creation_capture_context_and_branded_host(self):
         row = await self.create()
         self.assertTrue(row["sandbox"])

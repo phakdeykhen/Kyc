@@ -9,11 +9,11 @@ import sqlalchemy as sa
 
 from kyc.api.dependencies import Database, Tenant, require, SessionReader, SessionWriter, Eraser, StatusReader
 from kyc.api.webhook_routes import EndpointCreate, EndpointWithSecret
-from kyc.db.models import (ApiKey, Application, ExternalSubject, IntegrationUsage, KYCSession, RegisteredDevice,
+from kyc.db.models import (Organization, ApiKey, Application, ExternalSubject, IntegrationUsage, KYCSession, RegisteredDevice,
                           VerificationBinding, VerificationDecision, WebhookDelivery)
 from kyc.services import tenancy, webhooks
 from kyc.services.erasure import erase_session, delete_objects
-from kyc.services.sessions import aware
+from kyc.services.sessions import aware, get_session
 from kyc.tenancy.keys import new_secret
 from . import service
 from .schemas import (ApplicationCreate, CredentialCreate, DeviceCreate, VerificationCreate, VerificationCreated,
@@ -144,15 +144,32 @@ def result(session_id: UUID, request: Request, tenant: SessionReader, db: Databa
     return service.read_result(db, tenant, row, record, request.app.state.field_cipher)
 
 
-@router.get("/verification-sessions/{session_id}/capture-context")
-def capture_context(session_id: UUID, request: Request, tenant: StatusReader, db: Database):
+def _hosted_session(db, tenant, session_id: UUID, request_id):
+    """The capture binding of a partner-app session, or None for a console, portal or playground
+    session (created with /v1/kyc/sessions), which the same hosted page also captures."""
     if tenant.session_id != session_id:
         raise HTTPException(403, detail="A capture token is required.")
-    row, record = service.binding(db, tenant, session_id, request.state.request_id)
-    app = service.application(db, tenant, row.application_id)
+    try:
+        return service.binding(db, tenant, session_id, request_id, lock=False)
+    except HTTPException as error:
+        if error.status_code != 404:
+            raise
+    return None, get_session(db, tenant, session_id, request_id, lock=False)
+
+
+@router.get("/verification-sessions/{session_id}/capture-context")
+def capture_context(session_id: UUID, request: Request, tenant: StatusReader, db: Database):
+    row, record = _hosted_session(db, tenant, session_id, request.state.request_id)
     from kyc.documents.requirements import requirement_for
-    return {"session_id": str(session_id), "branding": app.branding, "locale": row.locale, "sandbox": row.mode == "sandbox",
-            "return_url": row.return_url if row.return_url in app.return_urls else None,
+    if row is not None:
+        app = service.application(db, tenant, row.application_id)
+        branding, locale, sandbox = app.branding, row.locale, row.mode == "sandbox"
+        return_url = row.return_url if row.return_url in app.return_urls else None
+    else:
+        organization = db.get(Organization, tenant.organization_id)
+        branding = {"display_name": organization.name if organization else "Identity verification", "color": "#164e63"}
+        locale, sandbox, return_url = "en", bool(organization and organization.environment == "SANDBOX"), None
+    return {"session_id": str(session_id), "branding": branding, "locale": locale, "sandbox": sandbox, "return_url": return_url,
             "document_consent_policy_version": request.app.state.settings.document_consent_policy_version,
             "expected_document_type": record.expected_document_type.value,
             "required_sides": list(requirement_for(record.expected_document_type).sides),
@@ -161,10 +178,9 @@ def capture_context(session_id: UUID, request: Request, tenant: StatusReader, db
 
 @router.get("/verification-sessions/{session_id}/capture-status")
 def capture_status(session_id: UUID, request: Request, tenant: StatusReader, db: Database):
-    if tenant.session_id != session_id:
-        raise HTTPException(403, detail="A capture token is required.")
-    row, record = service.binding(db, tenant, session_id, request.state.request_id)
-    return {"session_id": str(session_id), "status": "TECHNICAL_ERROR" if row.technical_error else record.status.value,
+    row, record = _hosted_session(db, tenant, session_id, request.state.request_id)
+    technical_error = row is not None and row.technical_error
+    return {"session_id": str(session_id), "status": "TECHNICAL_ERROR" if technical_error else record.status.value,
             "expected_document_type": record.expected_document_type.value, "expires_at": aware(record.expires_at)}
 
 
