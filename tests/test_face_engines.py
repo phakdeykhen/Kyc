@@ -268,6 +268,32 @@ class NativeAdapterTests(unittest.TestCase):
         np.testing.assert_allclose(detections[0].bbox, (200, 100, 400, 500))
         np.testing.assert_allclose(detections[0].landmarks[0], (300, 250))
 
+    def test_close_face_missed_at_full_size_is_found_on_a_smaller_copy(self):
+        row = np.array([[64, 32, 128, 160, 96, 80, 160, 80, 128, 112, 104, 144, 152, 144, .95]], dtype=np.float32)
+        engine = injected_native_engine(row)
+        sizes = []
+
+        def detect(pixels):
+            sizes.append(pixels.shape[1::-1])
+            return 1, (row if len(sizes) == 2 else None)
+
+        engine._detector.detect = detect
+        detections = engine.detect(textured_image((1440, 1920)))
+        self.assertEqual(sizes, [(960, 1280), (480, 640)])
+        np.testing.assert_allclose(detections[0].bbox, (192, 96, 384, 480))
+        np.testing.assert_allclose(detections[0].landmarks[0], (288, 240))
+
+    def test_no_second_pass_when_the_first_finds_a_face_or_the_image_is_small(self):
+        row = np.array([(*face().bbox, *(value for point in face().landmarks for value in point), .95)], dtype=np.float32)
+        for rows, size, calls in [(row, (1440, 1920), 1), (None, (600, 600), 1), (None, (1440, 1920), 2)]:
+            engine = injected_native_engine(rows)
+            count = []
+            original = engine._detector.detect
+            engine._detector.detect = lambda pixels, original=original, count=count: (count.append(1), original(pixels))[1]
+            engine.detect(textured_image(size))
+            with self.subTest(size=size, found=rows is not None):
+                self.assertEqual(len(count), calls)
+
     def test_empty_detector_output_is_no_face_and_malformed_output_fails(self):
         self.assertEqual(injected_native_engine(None).detect(textured_image()), [])
         for rows in [np.zeros((1, 14)), np.full((1, 15), np.nan), np.array([[0] * 15])]:

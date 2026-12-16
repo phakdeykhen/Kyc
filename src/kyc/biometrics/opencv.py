@@ -17,6 +17,9 @@ from .types import (
     YUNET_NAME, YUNET_SHA256, YUNET_VERSION,
 )
 
+# Second detection pass, at this longest side, when the first pass finds no face.
+CLOSE_FACE_DIMENSION = 640
+
 
 def verify_model(path: Path, expected_sha256: str) -> None:
     """Read every byte once before native load; reject LFS pointers and corruption."""
@@ -102,8 +105,16 @@ class OpenCVFaceEngine:
     def _detect(self, image: Image.Image) -> list[FaceDetection]:
         self._ensure_loaded()
         original = self._bgr(image)
+        detections = self._detect_at(original, self.detection_max_dimension)
+        if not detections and max(original.shape[:2]) > CLOSE_FACE_DIMENSION:
+            # YuNet's largest anchors miss a face that fills most of a high-resolution
+            # frame (a phone held close for a selfie). A smaller copy brings it into range.
+            detections = self._detect_at(original, CLOSE_FACE_DIMENSION)
+        return detections
+
+    def _detect_at(self, original: np.ndarray, max_dimension: int) -> list[FaceDetection]:
         original_height, original_width = original.shape[:2]
-        scale = min(1.0, self.detection_max_dimension / max(original_height, original_width))
+        scale = min(1.0, max_dimension / max(original_height, original_width))
         detection_width = max(16, round(original_width * scale))
         detection_height = max(16, round(original_height * scale))
         with self._lock:
