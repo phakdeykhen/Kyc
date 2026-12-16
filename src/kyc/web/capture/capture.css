@@ -256,3 +256,6 @@ body.hosted .selfie-stage::after { content: ""; position: absolute; inset: 11%; 
   transition: opacity 0.2s; background: rgba(15, 30, 22, 0.55) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2334d58a' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / 40% no-repeat; }
 body.hosted .selfie-stage.captured::after { opacity: 1; }
 body.hosted .selfie-stage.captured .ring line { stroke: var(--tick-on); }
+
+/* Link could not be opened: centred like the finish screen, message in a soft box */
+body.hosted #result.link-error .verdict { background: var(--warn-soft); color: var(--warn); padding: 12px 14px; font-weight: 600; line-height: 1.45; }

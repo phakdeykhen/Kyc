@@ -29,7 +29,7 @@ async function main() {
       if (scenario === "camera_denied") await page.addInitScript(() => {
         navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Denied", "NotAllowedError"); };
       });
-      await page.route("**/v1/**", async route => {
+      await context.route("**/v1/**", async route => {
         const path = new URL(route.request().url()).pathname;
         paths.push(path);
         const headers = route.request().headers();
@@ -50,7 +50,11 @@ async function main() {
       const fragment = scenario === "incomplete_link" ? `token=${token}`
         : scenario === "console_link" ? `org=${org}&token=${token}` : `token=${token}&organization=${org}`;
       await page.goto(`${base}/verify/${id}#${fragment}`);
-      if (scenario === "expired_token") await page.getByText("This link has expired.", { exact: false }).waitFor();
+      if (scenario === "expired_token") {
+        await page.getByText("This link has expired.", { exact: false }).waitFor();
+        await page.getByText("We can't open this link", { exact: true }).waitFor();
+        assert.equal(await page.evaluate((key) => localStorage.getItem(key), `kyc-capture/${id}`), null);
+      }
       else if (scenario === "incomplete_link") {
         await page.getByText("This link is incomplete.", { exact: false }).waitFor();
         assert.deepEqual(paths, [], "A link without its organization must not call the API");
@@ -77,8 +81,16 @@ async function main() {
         } else if (scenario === "selfie") {
           await page.locator("#selfie").waitFor({ state: "visible" });
           assert.equal(await page.locator("#selfie-file").isDisabled(), true);
+          // Closing the browser app drops tab storage; the bare address must still resume this session.
+          const reopened = await context.newPage();
+          reopened.on("pageerror", error => errors.push(error.message));
+          await reopened.goto(`${base}/verify/${id}`);
+          await reopened.locator("#selfie").waitFor({ state: "visible" });
+          await reopened.close();
         } else {
           await page.locator("#return-link").waitFor({ state: "visible" });
+          assert.equal(await page.evaluate((key) => localStorage.getItem(key), `kyc-capture/${id}`), null,
+            "A finished verification forgets its link");
           assert.equal(await page.locator("#return-link").getAttribute("href"), "https://client.example/kyc/return");
         }
         assert.equal(await page.locator("#api-key").count(), 0);

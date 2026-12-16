@@ -444,3 +444,82 @@
 .p-settings-page .p-card-head { display: none; }
 .p-settings-page .p-card-pad { padding: 24px; }
 .p-avatar.default { background: none; }
+
+/* ===== Google Account look on every portal page, matching the sidebar and Settings =====
+   Centred content column, 24px rounded filled cards without hard borders, pill buttons,
+   tall rounded fields and selects, Material-style tabs and segments. */
+.portal {
+  --p-accent: #a8c7fa; --p-accent-strong: #c2d9ff; --p-accent-soft: rgba(168, 199, 250, 0.14); --p-on-accent: #062e6f;
+  --p-bg: #131314; --p-card: #1e1f22; --p-card-2: #282a2d; --p-field: #1b1c1f; --p-outline: #44474e;
+}
+.portal.theme-light {
+  --p-accent: #0b57d0; --p-accent-strong: #0842a0; --p-accent-soft: rgba(11, 87, 208, 0.1); --p-on-accent: #ffffff;
+  --p-bg: #f0f4f9; --p-card: #ffffff; --p-card-2: #f3f6fb; --p-field: #ffffff; --p-outline: #c4c7c5;
+}
+.portal .p-sidebar { background: var(--p-bg); border-right: 0; }
+.portal .p-sidebar-head, .portal .p-sidebar-foot, .portal .p-topbar { border-color: transparent; }
+.portal .p-topbar { background: color-mix(in srgb, var(--p-bg) 88%, transparent); }
+
+/* Centred column */
+.portal .p-content { max-width: 1080px; padding: 28px 32px 48px; }
+.portal .p-settings-page { max-width: 720px; margin: 0 auto; }
+@media (max-width: 900px) { .portal .p-content { padding: 16px 14px 40px; } }
+.portal .p-page-head { margin-bottom: 24px; align-items: center; }
+.portal .p-page-head h1, .portal .p-subpage-head h1 { font-size: 28px; font-weight: 400; letter-spacing: 0; }
+.portal .p-page-head p { font-size: 14px; }
+
+/* Cards */
+.portal .p-card { background: var(--p-card); border: 0; border-radius: 24px; }
+.portal.theme-light .p-card { box-shadow: 0 1px 2px rgba(60, 64, 67, 0.12), 0 1px 3px 1px rgba(60, 64, 67, 0.06); }
+.portal .p-card-pad { padding: 24px; }
+.portal .p-card-head { padding: 18px 24px; border-bottom-color: color-mix(in srgb, var(--p-outline) 45%, transparent); }
+.portal .p-card-head h2, .portal .p-card h2 { font-size: 18px; font-weight: 500; }
+.portal .p-grid { gap: 16px; }
+.portal .p-stat { padding: 20px 22px; }
+.portal .p-stat-label { font-size: 13px; }
+.portal .p-stat-value { font-size: 30px; font-weight: 400; }
+.portal .p-card .p-card { background: var(--p-card-2); box-shadow: none; border-radius: 16px; }
+
+/* Buttons: pills */
+.portal .p-btn { height: 40px; padding: 0 20px; border-radius: 999px; font-size: 14px; font-weight: 500;
+  background: transparent; border: 1px solid var(--p-outline); color: var(--p-accent); }
+.portal .p-btn:hover:not(:disabled) { background: var(--p-accent-soft); }
+.portal .p-btn.primary { background: var(--p-accent); border-color: var(--p-accent); color: var(--p-on-accent); }
+.portal .p-btn.primary:hover:not(:disabled) { background: var(--p-accent); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); filter: brightness(1.06); }
+.portal .p-btn.danger { color: var(--p-danger); }
+.portal .p-btn.ghost { border-color: transparent; color: var(--p-accent); }
+.portal .p-btn.small { height: 32px; padding: 0 14px; font-size: 13px; }
+.portal .p-btn.icon { width: 40px; padding: 0; }
+.portal .p-btn.small.icon { width: 32px; }
+
+/* Fields and selects */
+.portal .p-label { font-size: 13px; font-weight: 500; color: var(--p-muted); }
+.portal .p-input, .portal .p-select, .portal .p-textarea {
+  height: 48px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--p-outline); background: var(--p-field); font-size: 15px; }
+.portal .p-textarea { height: auto; padding: 12px 16px; }
+.portal .p-select { appearance: none; -webkit-appearance: none; padding-right: 44px; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24'%3E%3Cpath d='M7 10l5 5 5-5z' fill='%238e918f'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 14px center; }
+.portal .p-input:focus, .portal .p-select:focus, .portal .p-textarea:focus { border-color: var(--p-accent) !important; box-shadow: inset 0 0 0 1px var(--p-accent) !important; }
+
+/* Tabs and segmented toggles */
+.portal .p-tabs { border-bottom-color: color-mix(in srgb, var(--p-outline) 60%, transparent); gap: 8px; }
+.portal .p-tabs button { height: 48px; padding: 0 16px; font-size: 14px; border-bottom: 0; position: relative; }
+.portal .p-tabs button.active { color: var(--p-accent); }
+.portal .p-tabs button.active::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--p-accent); }
+.portal .p-segment { padding: 0; border-radius: 999px; background: transparent; border: 1px solid var(--p-outline); overflow: hidden; }
+.portal .p-segment button { height: 36px; padding: 0 16px; border-radius: 0; font-size: 13px; color: var(--p-text); }
+.portal .p-segment button + button { border-left: 1px solid var(--p-outline); }
+.portal .p-segment button.active { background: var(--p-nav-active-bg); color: var(--p-nav-active-fg); box-shadow: none; }
+
+/* Alerts, badges and choice tiles */
+.portal .p-alert { border-radius: 16px; padding: 14px 18px; border: 0; }
+.portal .p-badge { height: 24px; padding: 0 10px; font-size: 12px; font-weight: 500; }
+.portal .p-empty { padding: 56px 20px; }
+.portal button.p-card { color: var(--p-text); font: inherit; transition: background 0.12s, box-shadow 0.12s; }
+.portal button.p-card:hover { background: color-mix(in srgb, var(--p-card-2) 80%, var(--p-accent) 6%); }
+.portal .p-card.p-selected { background: var(--p-accent-soft); box-shadow: inset 0 0 0 2px var(--p-accent); }
+.portal .p-table th { background: transparent; color: var(--p-muted); border-bottom-color: color-mix(in srgb, var(--p-outline) 60%, transparent); }
+.portal .p-table td { border-bottom-color: color-mix(in srgb, var(--p-outline) 35%, transparent); }
+.portal .p-table tbody tr:hover td { background: var(--p-accent-soft); }
+.portal .p-kv { font-size: 14px; gap: 12px 16px; }
