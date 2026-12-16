@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { post } from "../api";
 import { PortalFrame, ThemeToggle } from "../components/PortalLayout";
 import { Alert, Field, Spinner } from "../components/ui";
+import { KycBadge } from "../components/KycMark";
 
 export default function AdminLoginPage() {
   const navigate = useNavigate();
@@ -37,7 +38,7 @@ export default function AdminLoginPage() {
       <div className="p-auth">
         <div style={{ position: "fixed", top: 12, right: 12 }}><ThemeToggle /></div>
         <form className="p-card p-auth-card p-stack" onSubmit={submit}>
-          <div className="p-row"><span className="p-logo">K</span><strong>Platform administration</strong></div>
+          <div className="p-row"><KycBadge height={34} /><strong>Platform administration</strong></div>
           <h1>{step === "password" ? "Superadmin sign in" : "Two-factor authentication"}</h1>
           {error && <Alert tone="danger">{error}</Alert>}
           {step === "password" ? (

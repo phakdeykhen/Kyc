@@ -443,3 +443,4 @@
 .p-settings-page .p-card { border-radius: 24px; }
 .p-settings-page .p-card-head { display: none; }
 .p-settings-page .p-card-pad { padding: 24px; }
+.p-avatar.default { background: none; }

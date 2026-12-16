@@ -6,6 +6,7 @@ import type { Catalog } from "../types";
 import { PortalFrame, ThemeToggle } from "../components/PortalLayout";
 import { Alert, Field, Spinner } from "../components/ui";
 import { humanize } from "../format";
+import { KycBadge } from "../components/KycMark";
 
 const STEPS = ["Company", "Contact", "Integration", "Your account"];
 const SERVICE_LABELS: Record<string, string> = {
@@ -112,7 +113,7 @@ export default function RegisterPage() {
         <div style={{ position: "fixed", top: 12, right: 12 }}><ThemeToggle /></div>
         <form className="p-card p-auth-card wide p-stack" onSubmit={next} noValidate>
           <div className="p-between">
-            <div className="p-row"><span className="p-logo">K</span><strong>Become a KYC partner</strong></div>
+            <div className="p-row"><KycBadge height={34} /><strong>Become a KYC partner</strong></div>
             <span className="p-small p-muted">Step {step + 1} of {STEPS.length}: {STEPS[step]}</span>
           </div>
           <div className="p-steps">{STEPS.map((name, index) => <span key={name} className={index <= step ? "done" : ""} />)}</div>

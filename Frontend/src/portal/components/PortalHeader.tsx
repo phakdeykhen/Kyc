@@ -4,6 +4,7 @@ import { BookOpen, Building2, Clock, LogOut, Menu, Moon, Pencil, Search, Setting
 import type { LucideIcon } from "lucide-react";
 import { AVAILABLE_ROUTES, NAV } from "../nav";
 import { portalFetch } from "../api";
+import { KycMark } from "./KycMark";
 import { usePortal } from "../usePortal";
 import type { Environment, Partner } from "../types";
 
@@ -21,16 +22,12 @@ function useDismiss(open: boolean, close: () => void) {
   return ref;
 }
 
-function initials(name: string) {
-  return name.split(/\s+/).filter(Boolean).map((part) => part[0]).slice(0, 2).join("").toUpperCase() || "?";
-}
-
-/** The company logo, or the company's initials on a coloured disc. */
+/** The company logo, or the default KYC mark until one is uploaded. */
 export function CompanyAvatar({ partner, size = 32, square = false }: { partner: Pick<Partner, "company_name" | "logo_url">; size?: number; square?: boolean }) {
   const style = { width: size, height: size, fontSize: Math.round(size * 0.38), borderRadius: square ? Math.round(size * 0.28) : "50%" };
   return partner.logo_url
     ? <img className="p-avatar img" src={partner.logo_url} alt={`${partner.company_name} logo`} style={style} />
-    : <span className="p-avatar" style={style} aria-hidden>{initials(partner.company_name)}</span>;
+    : <span className="p-avatar default" style={{ width: size, height: size }} title={`${partner.company_name}: no logo uploaded`}><KycMark size={size} /></span>;
 }
 
 function EnvironmentSelector() {
