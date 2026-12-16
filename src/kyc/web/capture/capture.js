@@ -376,6 +376,7 @@ async function followSession() {
       $("hosted-recovery").hidden = true;
       const finished = ["VERIFIED", "MANUAL_REVIEW", "PROCESSING"].includes(status) || !outcome;
       $("result").classList.add("final", finished ? "good" : "bad");
+      forgetHostedLink();
       $("finish-icon").hidden = false;
       $("result-title").textContent = finished ? (hostedContext.locale === "km" ? "អ្នករួចរាល់ហើយ" : "You're all set")
         : (hostedContext.locale === "km" ? "មិនអាចបញ្ចប់បានទេ" : "We couldn't finish");
@@ -946,13 +947,38 @@ $("selfie-file").addEventListener("change", (event) => {
 });
 window.addEventListener("pagehide", () => { stopPolling(); stopCamera(); });
 
+// The link's token is kept on this device until the verification finishes, so closing the browser
+// (iOS discards tab storage when the app is closed) and coming back resumes instead of failing.
+// The server still enforces the token's own expiry; this copy is dropped after LINK_KEEP_MS at most.
+const LINK_KEEP_MS = 24 * 60 * 60 * 1000;
+const hostedLinkKey = () => `kyc-capture/${location.pathname.split("/").filter(Boolean).at(-1)}`;
+function rememberedHostedLink(key) {
+  for (const store of [globalThis.sessionStorage, globalThis.localStorage]) {
+    try {
+      const saved = JSON.parse(store?.getItem(key) || "null");
+      if (saved?.token && (!saved.saved_at || Date.now() - saved.saved_at < LINK_KEEP_MS)) return saved;
+    } catch (error) { /* storage unavailable or unreadable: ignore */ }
+  }
+  return null;
+}
+function rememberHostedLink(key, value) {
+  for (const store of [globalThis.sessionStorage, globalThis.localStorage]) {
+    try { store?.setItem(key, JSON.stringify({ ...value, saved_at: Date.now() })); } catch (error) { /* private mode */ }
+  }
+}
+function forgetHostedLink() {
+  for (const store of [globalThis.sessionStorage, globalThis.localStorage]) {
+    try { store?.removeItem(hostedLinkKey()); } catch (error) { /* ignore */ }
+  }
+}
+
 if (HOSTED) (async function loadHostedSession() {
   const identifier = location.pathname.split("/").filter(Boolean).at(-1);
   if (!/^[0-9a-f-]{36}$/i.test(identifier)) return showError({ status: 404, body: { detail: "Verification session not found." } });
   const storageKey = `kyc-capture/${identifier}`;
   try {
     const fragment = new URLSearchParams(location.hash.slice(1));
-    const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null");
+    const saved = rememberedHostedLink(storageKey);
     const token = fragment.get("token") || saved?.token;
     // Partner apps (POST /v1/verification-sessions) send `organization`; console and portal links send `org`.
     const organization = fragment.get("organization") || fragment.get("org") || saved?.organization;
@@ -964,10 +990,13 @@ if (HOSTED) (async function loadHostedSession() {
     }
     state.captureToken = token;
     state.orgId = organization;
-    sessionStorage.setItem(storageKey, JSON.stringify({ token, organization }));
+    rememberHostedLink(storageKey, { token, organization });
     history.replaceState(null, "", location.pathname);
     const context = await api(`/v1/verification-sessions/${identifier}/capture-context`);
-    if (!context.ok) throw new Error(context.status === 401 ? "This link has expired. Ask the service for a new verification link." : "Unable to load this verification. Try again.");
+    if (!context.ok) {
+      if (context.status === 401) forgetHostedLink();
+      throw new Error(context.status === 401 ? "This link has expired. Ask the service for a new verification link." : "Unable to load this verification. Try again.");
+    }
     hostedContext = context.body;
     document.documentElement.lang = hostedContext.locale;
     $("tenant-name").textContent = hostedContext.branding.display_name;
@@ -1002,5 +1031,10 @@ if (HOSTED) (async function loadHostedSession() {
     stopCamera();
     $("hosted-notice").textContent = "This verification could not be opened.";
     showError({ status: 0, body: { detail: error.message || "Unable to continue this verification." } });
+    // Same centred layout as the finish screen: icon, short title, then what to do.
+    $("setup").hidden = true;
+    $("result").classList.add("final", "bad", "link-error");
+    $("finish-icon").hidden = false;
+    $("result-title").textContent = hostedContext?.locale === "km" ? "មិនអាចបើកតំណនេះបានទេ" : "We can't open this link";
   }
 })();
