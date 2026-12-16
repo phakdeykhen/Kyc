@@ -5,42 +5,38 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kyc_simulator/api/api_error.dart';
 import 'package:kyc_simulator/api/capture_api.dart';
-import 'package:kyc_simulator/api/portal_api.dart';
+import 'package:kyc_simulator/api/kyc_api.dart';
 import 'package:kyc_simulator/countries.dart';
 
 void main() {
-  test('sign-in keeps the portal cookie and sends the CSRF header', () async {
+  test('key calls carry the key and organization; a session gets an idempotency key', () async {
     final seen = <http.Request>[];
-    final api = PortalApi('https://kyc.test', client: MockClient((request) async {
+    final api = KycApi(baseUrl: 'https://kyc.test', organizationId: 'o1', apiKey: 'kyc_test_abc',
+        client: MockClient((request) async {
       seen.add(request);
-      if (request.url.path == '/api/partner/auth/login') {
-        return http.Response(jsonEncode({'mfa_required': false}), 200,
-            headers: {'set-cookie': 'kyc_portal=abc123; HttpOnly; Path=/api; SameSite=strict'});
-      }
-      return http.Response(jsonEncode({'user': {}}), 200);
+      return http.Response(jsonEncode({'session_id': 's1', 'client_token': 'kst_1'}), 200);
     }));
-    String? saved;
-    api.onCookie = (value) => saved = value;
-    expect(await api.login('a@b.co', 'pw'), isFalse);
-    expect(api.cookie, 'abc123');
-    expect(saved, 'abc123');
-    await api.me();
-    expect(seen.last.headers['Cookie'], 'kyc_portal=abc123');
-    expect(seen.first.headers['X-Portal-Request'], '1');
-  });
-
-  test('a cleared cookie signs out locally', () async {
-    final api = PortalApi('https://kyc.test', cookie: 'abc', client: MockClient((_) async =>
-        http.Response('{}', 200, headers: {'set-cookie': 'kyc_portal=""; Max-Age=0; Path=/api'})));
-    await api.logout();
-    expect(api.cookie, isNull);
+    await api.createSession(userId: 'u1', country: 'KH', documentType: 'KH_NATIONAL_ID', level: 'DOCUMENT_FACE');
+    expect(seen.last.headers['X-API-Key'], 'kyc_test_abc');
+    expect(seen.last.headers['X-Organization-ID'], 'o1');
+    expect(seen.last.headers['Idempotency-Key'], startsWith('sim-'));
+    expect(jsonDecode(seen.last.body)['verification_level'], 'DOCUMENT_FACE');
+    expect(await api.clientToken('s1'), 'kst_1');
+    expect(seen.last.url.path, '/v1/kyc/s1/client-token');
   });
 
   test('server detail becomes the error message', () async {
-    final api = PortalApi('https://kyc.test', client: MockClient((_) async =>
-        http.Response(jsonEncode({'detail': 'Email or password is incorrect.'}), 401)));
-    expect(() => api.login('a@b.co', 'x'),
-        throwsA(isA<ApiException>().having((e) => e.message, 'message', 'Email or password is incorrect.')));
+    final api = KycApi(baseUrl: 'https://kyc.test', organizationId: 'o1', apiKey: 'kyc_test_x',
+        client: MockClient((_) async => http.Response(jsonEncode({'detail': 'Invalid API key.'}), 401)));
+    expect(api.organization, throwsA(isA<ApiException>().having((e) => e.message, 'message', 'Invalid API key.')));
+  });
+
+  test('connect QR code', () {
+    final code = parseConnectCode(jsonEncode(
+        {'kyc_simulator': 1, 'server': 'https://kyc.test', 'organization_id': 'o1', 'api_key': 'kyc_test_1'}));
+    expect(code?.apiKey, 'kyc_test_1');
+    expect(parseConnectCode('https://example.com'), isNull);
+    expect(parseConnectCode(jsonEncode({'kyc_simulator': 2})), isNull);
   });
 
   test('capture calls carry the client token and organization', () async {

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import QRCode from "qrcode";
 import { KeyRound, Lock, Plus, RotateCw, ShieldAlert, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { del, get, post } from "../api";
@@ -32,7 +33,26 @@ interface Issued { key: ApiKey; secret: string; notice: string; previous?: ApiKe
 const EXPIRY_OPTIONS: [string, string][] = [["", "Never"], ["30", "30 days"], ["90", "90 days"], ["180", "180 days"], ["365", "1 year"]];
 const GRACE_OPTIONS: [number, string][] = [[0, "Immediately"], [1, "After 1 hour"], [24, "After 24 hours"], [72, "After 72 hours"]];
 
-function SecretModal({ issued, onClose }: { issued: Issued; onClose: () => void }) {
+/** QR code the KYC Simulator app scans to connect to this sandbox. Sandbox keys only. */
+function SimulatorCode({ organizationId, secret }: { organizationId: string; secret: string }) {
+  const [image, setImage] = useState("");
+  useEffect(() => {
+    const payload = JSON.stringify({ kyc_simulator: 1, server: window.location.origin, organization_id: organizationId, api_key: secret });
+    QRCode.toDataURL(payload, { margin: 1, width: 220, errorCorrectionLevel: "M" }).then(setImage).catch(() => setImage(""));
+  }, [organizationId, secret]);
+  if (!image) return null;
+  return (
+    <div className="p-sim-code">
+      <img src={image} width={180} height={180} alt="QR code to connect the KYC Simulator app" />
+      <div>
+        <strong>Test on your phone</strong>
+        <p className="p-small p-muted">Open the KYC Simulator app and tap <em>Scan QR code</em>. It connects this sandbox key so you can run the full verification on the phone. This code contains the secret: don't share it.</p>
+      </div>
+    </div>
+  );
+}
+
+function SecretModal({ issued, organizationId, onClose }: { issued: Issued; organizationId?: string; onClose: () => void }) {
   const [stored, setStored] = useState(false);
   return (
     <Modal title={issued.previous ? "Key rotated" : "API key created"} onClose={() => stored && onClose()}
@@ -40,6 +60,7 @@ function SecretModal({ issued, onClose }: { issued: Issued; onClose: () => void 
       <div className="p-stack">
         <Alert tone="warning" title="Copy the secret now">{issued.notice}</Alert>
         <div className="p-secret"><code>{issued.secret}</code><CopyButton value={issued.secret} /></div>
+        {issued.key.environment === "SANDBOX" && organizationId && <SimulatorCode organizationId={organizationId} secret={issued.secret} />}
         <dl className="p-kv">
           <dt>Name</dt><dd>{issued.key.name}</dd>
           <dt>Environment</dt><dd><EnvBadge environment={issued.key.environment} /></dd>
@@ -186,7 +207,7 @@ export default function ApiKeysPage() {
         <CreateKeyModal environment={environment} scopes={meta.data.scopes} rpm={info.quota.requests_per_minute}
           onClose={() => setCreating(false)} onIssued={(value) => { setCreating(false); setIssued(value); keys.reload(); }} />
       )}
-      {issued && <SecretModal issued={issued} onClose={() => setIssued(null)} />}
+      {issued && <SecretModal issued={issued} organizationId={orgId} onClose={() => setIssued(null)} />}
       {rotating && (
         <Modal title={`Rotate “${rotating.name}”`} onClose={() => setRotating(null)}
           footer={<><button className="p-btn" onClick={() => setRotating(null)}>Cancel</button>

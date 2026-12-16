@@ -17,11 +17,9 @@ bool _isPassport(String type) => type.contains('PASSPORT');
 /// Runs one sandbox session the way a partner's app would: consent, document sides, selfie and
 /// liveness, each driven by the session status the server reports.
 class FlowScreen extends StatefulWidget {
-  const FlowScreen({super.key, required this.state, required this.runId, required this.label, required this.capture,
-      required this.documentType});
+  const FlowScreen({super.key, required this.state, required this.label, required this.capture, required this.documentType});
 
   final AppState state;
-  final String runId;
   final String label;
   final CaptureApi capture;
   final String documentType;
@@ -58,8 +56,7 @@ class _FlowScreenState extends State<FlowScreen> {
       return await call();
     } on ApiException catch (error) {
       if (error.status != 401) rethrow;
-      final fresh = await widget.state.api.captureToken(widget.runId);
-      widget.capture.token = fresh['client_token'] as String;
+      widget.capture.token = await widget.state.api!.clientToken(widget.capture.sessionId);
       return call();
     }
   }
@@ -86,7 +83,7 @@ class _FlowScreenState extends State<FlowScreen> {
   }
 
   void _showResult() {
-    Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => ResultScreen(state: widget.state, runId: widget.runId)));
+    Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => ResultScreen(state: widget.state, sessionId: widget.capture.sessionId, label: widget.label)));
   }
 
   Future<void> _consent() async {

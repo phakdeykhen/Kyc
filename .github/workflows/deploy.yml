@@ -1,10 +1,14 @@
 name: KYC CI/CD
 
 on:
+  # The Flutter simulator (mobile/) is built on developer machines only: it never runs
+  # through this pipeline and is never deployed to the server.
   push:
     branches: [main]
+    paths-ignore: ["mobile/**"]
   pull_request:
     branches: [main]
+    paths-ignore: ["mobile/**"]
   workflow_dispatch:
 
 permissions:
