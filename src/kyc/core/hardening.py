@@ -92,11 +92,19 @@ def production_problems(settings) -> list[str]:
         problems.append("REQUIRE_DOCUMENT_CONSENT must be true.")
     if settings.enable_capture_client:
         problems.append("ENABLE_CAPTURE_CLIENT must be false; the /capture page is a development client.")
-    # Biometric decisions need measured evidence, not a configuration flag (deployment blockers).
-    if settings.face_match_calibration_file is None:
-        problems.append("FACE_MATCH_CALIBRATION_FILE is required: face thresholds must come from a measured calibration report.")
-    if settings.liveness_validation_file is None:
-        problems.append("LIVENESS_VALIDATION_FILE is required: liveness must be validated against presentation attacks.")
+    # An explicit NFC_ENABLED=true needs trusted CSCA certificates; left unset, NFC stays off without them.
     if settings.nfc_enabled and settings.nfc_csca_trust_store is None:
         problems.append("NFC_CSCA_TRUST_STORE is required while NFC_ENABLED is true (or set NFC_ENABLED=false).")
     return problems
+
+
+def production_warnings(settings) -> list[str]:
+    """Missing measured evidence does not stop production: those checks fail safe to manual REVIEW."""
+    warnings = []
+    if settings.face_match_calibration_file is None:
+        warnings.append("FACE_MATCH_CALIBRATION_FILE is not set: face matches are uncalibrated and always go to REVIEW.")
+    if settings.liveness_validation_file is None:
+        warnings.append("LIVENESS_VALIDATION_FILE is not set: liveness is unvalidated and never passes automatically.")
+    if not settings.nfc_enabled and settings.nfc_csca_trust_store is None:
+        warnings.append("NFC is off: set NFC_CSCA_TRUST_STORE to offer the NFC verification level.")
+    return warnings
