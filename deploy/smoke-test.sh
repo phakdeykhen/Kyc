@@ -33,7 +33,11 @@ REQUIRE_DOCUMENT_CONSENT=true
 ENABLE_CAPTURE_CLIENT=false
 EXPOSE_API_DOCS=false
 CAPTURE_STORAGE_DIR=/tmp/captures
+FACE_MODELS_DIR=/var/lib/kyc/models
 EOF
+# Production mounts the pinned face models read-only (deploy/compose.yaml); readiness requires them.
+python3 scripts/download_face_models.py --destination "$work/models"
+chmod -R a+rX "$work/models"
 docker network create "$run" >/dev/null
 # The key must belong to the postgres user before the server starts with ssl=on.
 docker run -d --name "$run-db" --network "$run" --network-alias db \
@@ -48,8 +52,8 @@ for attempt in {1..40}; do
   if docker exec "$run-db" pg_isready -U kyc_migrator -d kyc -h 127.0.0.1 >/dev/null 2>&1; then break; fi
   sleep 2
 done
-docker run --rm --network "$run" --env-file "$work/kyc.env" "$KYC_API_IMAGE" python scripts/bootstrap_local.py
-docker run -d --name "$run-api" --network "$run" --network-alias api --env-file "$work/kyc.env" "$KYC_API_IMAGE" >/dev/null
+docker run --rm --network "$run" --env-file "$work/kyc.env" -v "$work/models:/var/lib/kyc/models:ro" "$KYC_API_IMAGE" python scripts/bootstrap_local.py
+docker run -d --name "$run-api" --network "$run" --network-alias api --env-file "$work/kyc.env" -v "$work/models:/var/lib/kyc/models:ro" "$KYC_API_IMAGE" >/dev/null
 docker run -d --name "$run-web" --network "$run" -p 127.0.0.1::80 "$KYC_WEB_IMAGE" >/dev/null
 port=$(docker port "$run-web" 80/tcp | awk -F: '{print $NF}')
 base="http://127.0.0.1:$port"
@@ -58,7 +62,10 @@ for attempt in {1..45}; do
   sleep 2
 done
 curl -fsS "$base/healthz"
-curl -fsS "$base/health/ready" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["status"] == "ready" else 1)'
+if ! curl -fsS "$base/health/ready" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["status"] == "ready" else 1)'; then
+  curl -sS "$base/health/dependencies" || true
+  exit 1
+fi
 curl -fsS "$base/console" -o "$work/index.html"
 grep -q '<div id="root">' "$work/index.html"
 asset=$(grep -oE 'src="/assets/[^"]+\.js"' "$work/index.html" | head -1 | cut -d'"' -f2)
