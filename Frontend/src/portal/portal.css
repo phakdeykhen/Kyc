@@ -542,3 +542,75 @@
 .p-doc-list li { position: relative; padding-left: 18px; }
 .p-doc-list li::before { content: ""; position: absolute; left: 4px; top: 0.62em; width: 6px; height: 6px; border-radius: 50%; background: var(--p-accent); }
 .portal .p-docs section h2 { margin-bottom: 8px; }
+
+/* ===== Sign in / register: back link, theme switch, face-scan illustration ===== */
+.p-auth-shell { min-height: 100vh; display: flex; flex-direction: column; position: relative; overflow: hidden;
+  background: radial-gradient(900px 520px at 18% 30%, var(--p-accent-soft), transparent 70%), var(--p-bg); }
+.p-auth-top { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; position: relative; z-index: 2; }
+.p-back-link { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 12px; border-radius: 999px;
+  color: var(--p-text) !important; font-weight: 500; text-decoration: none !important; }
+.p-back-link:hover { background: var(--p-raised); }
+.p-auth-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 32px;
+  width: 100%; max-width: 1200px; margin: 0 auto; padding: 8px 32px 48px; position: relative; }
+.p-auth-art { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.p-auth-illustration { width: min(100%, 480px); height: auto; user-select: none; pointer-events: none; }
+.theme-dark .p-auth-illustration, .portal:not(.theme-light) .p-auth-illustration { filter: brightness(1.25) saturate(1.1); }
+.p-auth-pitch { max-width: 440px; }
+.p-auth-pitch h2 { font-size: 26px !important; font-weight: 400 !important; line-height: 1.25; margin-bottom: 14px !important; }
+.p-auth-pitch ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; color: var(--p-muted); font-size: 14.5px; }
+.p-auth-pitch li { display: flex; gap: 10px; align-items: flex-start; }
+.p-auth-pitch li svg { flex: none; color: var(--p-accent); margin-top: 2px; }
+.p-auth-main { display: flex; justify-content: center; }
+.p-auth-main .p-auth-card { padding: 32px; }
+.portal .p-auth-main .p-card { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 8px 32px rgba(0, 0, 0, 0.08); }
+.p-auth-main h1 { font-size: 28px !important; font-weight: 400 !important; }
+/* Centred (registration): the art stays behind the wide form */
+.p-auth-shell.center .p-auth-body { grid-template-columns: 1fr; }
+.p-auth-shell.center .p-auth-art { position: absolute; left: -60px; top: 50%; transform: translateY(-50%); opacity: 0.35; z-index: 0; }
+.p-auth-shell.center .p-auth-illustration { width: 560px; }
+.p-auth-shell.center .p-auth-main { position: relative; z-index: 1; }
+@media (max-width: 960px) {
+  .p-auth-body { grid-template-columns: 1fr; padding: 0 16px 32px; }
+  .p-auth-shell.split .p-auth-art { order: 2; }
+  .p-auth-shell.split .p-auth-illustration { width: 220px; }
+  .p-auth-shell.center .p-auth-art { display: none; }
+  .p-auth-top { padding: 12px; }
+}
+
+/* Required / optional markers */
+.p-required { color: var(--p-danger); font-weight: 600; }
+.p-optional { color: var(--p-faint); font-weight: 400; }
+.p-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Dropdown (portal Select) */
+.p-dropdown { position: relative; width: 100%; }
+.portal .p-dropdown-trigger { display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer; color: var(--p-text); }
+.p-dropdown-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-dropdown-chevron { flex: none; color: var(--p-muted); transition: transform 0.15s; }
+.p-dropdown.open .p-dropdown-chevron { transform: rotate(180deg); }
+.portal .p-dropdown.open .p-dropdown-trigger { border-color: var(--p-accent); box-shadow: inset 0 0 0 1px var(--p-accent); }
+.p-dropdown-panel { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 80; border-radius: 16px; overflow: hidden;
+  background: var(--p-card, var(--p-surface)); border: 1px solid var(--p-border); box-shadow: 0 6px 28px rgba(0, 0, 0, 0.28); }
+.portal.theme-light .p-dropdown-panel { box-shadow: 0 4px 6px rgba(60, 64, 67, 0.1), 0 10px 30px rgba(60, 64, 67, 0.18); }
+.p-dropdown-search { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--p-border); color: var(--p-muted); }
+.p-dropdown-search input { flex: 1; height: 46px; border: 0; background: transparent; color: var(--p-text); font: inherit; font-size: 15px; outline: none; }
+.p-dropdown-list { list-style: none; margin: 0; padding: 6px; max-height: 300px; overflow-y: auto; }
+.p-dropdown-list li { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border-radius: 10px; cursor: pointer; font-size: 14.5px; }
+.p-dropdown-list li span { flex: 1; min-width: 0; }
+.p-dropdown-list li.active { background: var(--p-raised); }
+.p-dropdown-list li.selected { background: var(--p-nav-active-bg); color: var(--p-nav-active-fg); font-weight: 500; }
+.p-dropdown-check { flex: none; }
+.p-dropdown-empty { color: var(--p-muted); cursor: default !important; }
+.p-flag { flex: none; width: 24px; height: 16px; border-radius: 3px; object-fit: cover; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12); background: var(--p-raised); }
+.p-flag-empty { display: inline-block; }
+.portal .p-dropdown-search input:focus-visible { outline: none; }
+.p-dropdown-search:focus-within { color: var(--p-accent); }
+
+/* Sign in / sign up with Google */
+.portal .p-google-btn { display: flex; align-items: center; justify-content: center; gap: 12px; height: 44px; border-radius: 999px;
+  border: 1px solid var(--p-outline); background: var(--p-card); color: var(--p-text); font-weight: 500; font-size: 14px; text-decoration: none;
+  transition: background .15s, border-color .15s; }
+.portal .p-google-btn:hover { background: var(--p-card-2); border-color: var(--p-text-2, var(--p-outline)); text-decoration: none; }
+.portal .p-google-btn:focus-visible { outline: 2px solid var(--p-accent); outline-offset: 2px; }
+.portal .p-or { display: flex; align-items: center; gap: 12px; color: var(--p-muted, #80868b); font-size: 12px; }
+.portal .p-or::before, .portal .p-or::after { content: ""; flex: 1; height: 1px; background: var(--p-outline); }

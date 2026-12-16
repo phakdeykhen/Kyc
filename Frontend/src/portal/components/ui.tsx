@@ -125,13 +125,26 @@ export function Pagination({ page, pages, total, onPage }: { page: number; pages
   );
 }
 
-export function Field({ label, hint, children, error, full }: { label: string; hint?: string; children: ReactNode; error?: string; full?: boolean }) {
+/**
+ * A labelled form field. `required` adds a red asterisk; `optional` adds "(optional)".
+ * Use `custom` for controls that are not native inputs (dropdowns): it renders a <div>, because a
+ * wrapping <label> would forward clicks inside an open dropdown back to its button.
+ */
+export function Field({ label, hint, children, error, full, required, optional, custom }: {
+  label: string; hint?: string; children: ReactNode; error?: string; full?: boolean; required?: boolean; optional?: boolean; custom?: boolean;
+}) {
+  const Wrapper = custom ? "div" : "label";
   return (
-    <label className={`p-field ${full ? "full" : ""}`}>
-      <span className="p-label">{label}</span>
+    <Wrapper className={`p-field ${full ? "full" : ""}`}>
+      <span className="p-label">
+        {label}
+        {required && <span className="p-required" aria-hidden="true"> *</span>}
+        {required && <span className="p-sr-only"> (required)</span>}
+        {optional && <span className="p-optional"> (optional)</span>}
+      </span>
       {children}
-      {error ? <span className="p-small" style={{ color: "var(--p-danger)" }}>{error}</span> : hint && <span className="p-hint">{hint}</span>}
-    </label>
+      {error ? <span className="p-small" role="alert" style={{ color: "var(--p-danger)" }}>{error}</span> : hint && <span className="p-hint">{hint}</span>}
+    </Wrapper>
   );
 }
 

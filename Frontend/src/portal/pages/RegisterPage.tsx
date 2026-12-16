@@ -1,12 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, get, post } from "../api";
 import { usePortal } from "../usePortal";
 import type { Catalog } from "../types";
-import { PortalFrame, ThemeToggle } from "../components/PortalLayout";
+import { AuthShell } from "../components/AuthShell";
 import { Alert, Field, Spinner } from "../components/ui";
 import { humanize } from "../format";
 import { KycBadge } from "../components/KycMark";
+import { Select } from "../components/Select";
+import { CountrySelect } from "../components/CountrySelect";
+import { GoogleButton, OrDivider, useGoogleSignIn } from "../components/GoogleButton";
 
 const STEPS = ["Company", "Contact", "Integration", "Your account"];
 const SERVICE_LABELS: Record<string, string> = {
@@ -26,13 +29,13 @@ const EMPTY: Form = {
   requested_services: ["OCR", "MRZ", "FACE_MATCH", "LIVENESS"], accept_terms: false, owner_name: "", owner_email: "", password: "", confirm: "",
 };
 
-function problems(form: Form, step: number): Record<string, string> {
+function problems(form: Form, step: number, viaGoogle = false): Record<string, string> {
   const errors: Record<string, string> = {};
   const email = /^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/;
   if (step === 0) {
     if (form.company_name.trim().length < 2) errors.company_name = "Enter the registered company name.";
     if (form.registration_number.trim().length < 2) errors.registration_number = "Enter the company registration number.";
-    if (!/^[A-Za-z]{2}$/.test(form.country)) errors.country = "Use a two-letter country code, for example KH.";
+    if (!/^[A-Za-z]{2}$/.test(form.country)) errors.country = "Choose the country where the company is registered.";
     if (form.website && !/^https?:\/\/[^\s]+\.[^\s]+/.test(form.website)) errors.website = "Enter a full URL such as https://example.com.";
   }
   if (step === 1) {
@@ -49,8 +52,8 @@ function problems(form: Form, step: number): Record<string, string> {
   if (step === 3) {
     if (form.owner_name.trim().length < 2) errors.owner_name = "Enter your name.";
     if (!email.test(form.owner_email)) errors.owner_email = "Enter a valid email.";
-    if (form.password.length < 12) errors.password = "Use at least 12 characters with three of: lowercase, uppercase, digits, symbols.";
-    if (form.password !== form.confirm) errors.confirm = "Passwords do not match.";
+    if (!viaGoogle && form.password.length < 12) errors.password = "Use at least 12 characters with three of: lowercase, uppercase, digits, symbols.";
+    if (!viaGoogle && form.password !== form.confirm) errors.confirm = "Passwords do not match.";
     if (!form.accept_terms) errors.accept_terms = "You must accept the partner terms.";
   }
   return errors;
@@ -64,15 +67,26 @@ export default function RegisterPage() {
   const [form, setForm] = useState<Form>(EMPTY);
   const [step, setStep] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [error, setError] = useState("");
+  const [params] = useSearchParams();
+  const [error, setError] = useState(params.get("google_error") ?? "");
   const [busy, setBusy] = useState(false);
+  const google = useGoogleSignIn();
+  // Set after "Sign up with Google": the owner is that Google account, so no password is needed.
+  const [googleAccount, setGoogleAccount] = useState<{ email: string; name: string } | null>(null);
 
   useEffect(() => { get<Catalog>("/api/partner/catalog").then(setCatalog).catch(() => setCatalog(null)); }, []);
+  useEffect(() => {
+    if (params.get("google") !== "1") return;
+    get<{ email: string; name: string }>("/api/partner/auth/google/signup").then((account) => {
+      setGoogleAccount(account);
+      setForm((current) => ({ ...current, owner_email: account.email, owner_name: current.owner_name || account.name }));
+    }).catch(() => setError("Your Google sign-up expired. Sign up with Google again, or use a password."));
+  }, [params]);
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => ({ ...current, [key]: value }));
 
   const next = (event: FormEvent) => {
     event.preventDefault();
-    const found = problems(form, step);
+    const found = problems(form, step, !!googleAccount);
     setErrors(found);
     if (Object.keys(found).length) return;
     if (step < STEPS.length - 1) setStep(step + 1);
@@ -83,10 +97,10 @@ export default function RegisterPage() {
     setBusy(true);
     setError("");
     try {
-      const { confirm: _confirm, estimated_monthly_volume, website, ...rest } = form;
+      const { confirm: _confirm, estimated_monthly_volume, website, password, ...rest } = form;
       void _confirm;
       await post("/api/partner/register", {
-        ...rest, website: website || null, country: rest.country.toUpperCase(), estimated_monthly_volume: Number(estimated_monthly_volume),
+        ...rest, ...(googleAccount ? {} : { password }), website: website || null, country: rest.country.toUpperCase(), estimated_monthly_volume: Number(estimated_monthly_volume),
       });
       await refresh();
       navigate("/partner/application", { replace: true });
@@ -108,9 +122,7 @@ export default function RegisterPage() {
   );
 
   return (
-    <PortalFrame>
-      <div className="p-auth">
-        <div style={{ position: "fixed", top: 12, right: 12 }}><ThemeToggle /></div>
+    <AuthShell layout="center">
         <form className="p-card p-auth-card wide p-stack" onSubmit={next} noValidate>
           <div className="p-between">
             <div className="p-row"><KycBadge height={34} /><strong>Become a KYC partner</strong></div>
@@ -118,38 +130,39 @@ export default function RegisterPage() {
           </div>
           <div className="p-steps">{STEPS.map((name, index) => <span key={name} className={index <= step ? "done" : ""} />)}</div>
           {error && <Alert tone="danger">{error}</Alert>}
+          {step === 0 && google && !googleAccount && <><GoogleButton intent="signup" /><OrDivider /></>}
+          {googleAccount && <Alert tone="info">Signed up with Google as <strong>{googleAccount.email}</strong>. You will sign in with this Google account.</Alert>}
 
           {step === 0 && (
             <div className="p-form-grid">
-              <Field label="Company name" error={errors.company_name}>{input("company_name", { autoComplete: "organization" })}</Field>
-              <Field label="Company registration number" error={errors.registration_number}>{input("registration_number")}</Field>
-              <Field label="Country" hint="ISO 3166 code, for example KH, SG, TH" error={errors.country}>{input("country", { maxLength: 2, style: { textTransform: "uppercase" } })}</Field>
-              <Field label="Business type">
-                <select className="p-select" value={form.business_type} onChange={(event) => set("business_type", event.target.value)}>
-                  {(catalog?.business_types ?? [form.business_type]).map((type) => <option key={type} value={type}>{humanize(type)}</option>)}
-                </select>
+              <Field label="Company name" required error={errors.company_name}>{input("company_name", { autoComplete: "organization" })}</Field>
+              <Field label="Company registration number" required error={errors.registration_number}>{input("registration_number")}</Field>
+              <Field label="Country" required custom error={errors.country}><CountrySelect value={form.country} onChange={(code) => set("country", code)} invalid={!!errors.country} required /></Field>
+              <Field label="Business type" required custom>
+                <Select value={form.business_type} onChange={(type) => set("business_type", type)} aria-label="Business type" required
+                  options={(catalog?.business_types ?? [form.business_type]).map((type) => ({ value: type, label: humanize(type) }))} />
               </Field>
-              <Field label="Website" hint="Optional" error={errors.website} full>{input("website", { type: "url", placeholder: "https://" })}</Field>
+              <Field label="Website" optional error={errors.website} full>{input("website", { type: "url", placeholder: "https://" })}</Field>
             </div>
           )}
           {step === 1 && (
             <div className="p-form-grid">
-              <Field label="Company email" error={errors.company_email}>{input("company_email", { type: "email" })}</Field>
-              <Field label="Contact person" error={errors.contact_name}>{input("contact_name", { autoComplete: "name" })}</Field>
-              <Field label="Contact phone" error={errors.contact_phone}>{input("contact_phone", { type: "tel", placeholder: "+855 12 345 678" })}</Field>
-              <Field label="Business address" error={errors.business_address} full>
+              <Field label="Company email" required error={errors.company_email}>{input("company_email", { type: "email" })}</Field>
+              <Field label="Contact person" required error={errors.contact_name}>{input("contact_name", { autoComplete: "name" })}</Field>
+              <Field label="Contact phone" required error={errors.contact_phone}>{input("contact_phone", { type: "tel", placeholder: "+855 12 345 678" })}</Field>
+              <Field label="Business address" required error={errors.business_address} full>
                 <textarea className="p-textarea" aria-invalid={!!errors.business_address} value={form.business_address} onChange={(event) => set("business_address", event.target.value)} />
               </Field>
             </div>
           )}
           {step === 2 && (
             <div className="p-form-grid">
-              <Field label="Intended KYC use case" error={errors.use_case} full>
+              <Field label="Intended KYC use case" required error={errors.use_case} full>
                 <textarea className="p-textarea" aria-invalid={!!errors.use_case} placeholder="Who you verify, at which step of your product, and why." value={form.use_case} onChange={(event) => set("use_case", event.target.value)} />
               </Field>
-              <Field label="Estimated monthly verifications" error={errors.estimated_monthly_volume}>{input("estimated_monthly_volume", { inputMode: "numeric" })}</Field>
+              <Field label="Estimated monthly verifications" required error={errors.estimated_monthly_volume}>{input("estimated_monthly_volume", { inputMode: "numeric" })}</Field>
               <div className="p-field full">
-                <span className="p-label">Required verification services</span>
+                <span className="p-label">Verification services<span className="p-required" aria-hidden="true"> *</span><span className="p-sr-only"> (required)</span></span>
                 <div className="p-grid p-grid-2" style={{ gap: 8 }}>
                   {(catalog?.verification_services ?? Object.keys(SERVICE_LABELS)).map((service) => (
                     <label key={service} className="p-check">
@@ -165,10 +178,12 @@ export default function RegisterPage() {
           )}
           {step === 3 && (
             <div className="p-form-grid">
-              <Field label="Your name" error={errors.owner_name}>{input("owner_name", { autoComplete: "name" })}</Field>
-              <Field label="Your work email" hint="You sign in with this email" error={errors.owner_email}>{input("owner_email", { type: "email", autoComplete: "username" })}</Field>
-              <Field label="Password" hint="12+ characters; three of lowercase, uppercase, digits, symbols" error={errors.password}>{input("password", { type: "password", autoComplete: "new-password" })}</Field>
-              <Field label="Confirm password" error={errors.confirm}>{input("confirm", { type: "password", autoComplete: "new-password" })}</Field>
+              <Field label="Your name" required error={errors.owner_name}>{input("owner_name", { autoComplete: "name" })}</Field>
+              <Field label="Your work email" required hint={googleAccount ? "From your Google account" : "You sign in with this email"} error={errors.owner_email}>{input("owner_email", { type: "email", autoComplete: "username", readOnly: !!googleAccount })}</Field>
+              {!googleAccount && <>
+                <Field label="Password" required hint="12+ characters; three of lowercase, uppercase, digits, symbols" error={errors.password}>{input("password", { type: "password", autoComplete: "new-password" })}</Field>
+                <Field label="Confirm password" required error={errors.confirm}>{input("confirm", { type: "password", autoComplete: "new-password" })}</Field>
+              </>}
               <label className="p-check full">
                 <input type="checkbox" checked={form.accept_terms} onChange={(event) => set("accept_terms", event.target.checked)} />
                 <span>I accept the partner terms and conditions, including that the sandbox is for synthetic or explicitly authorized test data only and that production access needs separate approval.</span>
@@ -182,7 +197,6 @@ export default function RegisterPage() {
             <button className="p-btn primary" disabled={busy}>{busy && <Spinner />}{step === STEPS.length - 1 ? "Submit application" : "Continue"}</button>
           </div>
         </form>
-      </div>
-    </PortalFrame>
+    </AuthShell>
   );
 }

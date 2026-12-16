@@ -67,7 +67,8 @@ class Registration(Strict):
     # The partner owner account created with the application.
     owner_name: str = Field(min_length=2, max_length=120)
     owner_email: Email
-    password: str = Field(min_length=1, max_length=128)
+    # Omitted when the owner signs up with Google (the server then requires its signed sign-up ticket).
+    password: str | None = Field(default=None, min_length=1, max_length=128)
 
     _country = field_validator("country")(classmethod(lambda cls, value: _country(value)))
     _website = field_validator("website")(classmethod(lambda cls, value: _website(value)))

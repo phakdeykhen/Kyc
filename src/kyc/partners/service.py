@@ -75,10 +75,15 @@ def application_view(row: PartnerApplication) -> dict:
 
 # --- Registration ---
 
-def register(db: Session, body: Registration, settings, request: Request) -> tuple[Partner, PartnerUser]:
-    problem = password_problem(body.password, body.owner_email, body.owner_name)
-    if problem:
-        raise HTTPException(422, detail=f"password: {problem}")
+def register(db: Session, body: Registration, settings, request: Request,
+             google_email: str | None = None) -> tuple[Partner, PartnerUser]:
+    """Create the application and its owner. With `google_email` (verified by Google) the owner has no password."""
+    if google_email is None:
+        problem = password_problem(body.password or "", body.owner_email, body.owner_name)
+        if problem:
+            raise HTTPException(422, detail=f"password: {problem}")
+    elif google_email != body.owner_email.lower():
+        raise HTTPException(422, detail="owner_email: Use the email of the Google account you signed up with.")
     set_platform(db)
     if db.scalar(sa.select(PartnerUser.id).where(PartnerUser.email == body.owner_email)) is not None or \
             db.scalar(sa.select(PlatformAdmin.id).where(PlatformAdmin.email == body.owner_email)) is not None:
@@ -99,13 +104,15 @@ def register(db: Session, body: Registration, settings, request: Request) -> tup
                               requested_services=body.requested_services, terms_version=settings.partner_terms_version,
                               terms_accepted_at=now, status="PENDING"))
     owner = PartnerUser(id=uuid4(), partner_id=partner.id, email=body.owner_email, full_name=body.owner_name,
-                        password_hash=hash_password(body.password, settings.portal_password_scrypt_n), status="ACTIVE",
+                        password_hash=None if google_email else hash_password(body.password, settings.portal_password_scrypt_n),
+                        status="ACTIVE",
                         password_changed_at=now, notification_preferences={})
     db.add(owner)
     db.flush()
     db.add(PartnerUserRole(partner_id=partner.id, user_id=owner.id, role_code="OWNER"))
     audit(db, partner.id, "PARTNER_USER", f"partner_user:{owner.id}", "PARTNER_REGISTERED", request=request,
-          target_type="partner", target_id=partner.id, services=body.requested_services)
+          target_type="partner", target_id=partner.id, services=body.requested_services,
+          sign_in_method="GOOGLE" if google_email else "PASSWORD")
     set_platform(db)
     db.add(PlatformNotification(partner_id=partner.id, kind="PARTNER_APPLICATION_SUBMITTED",
                                 message=f"New partner application from {partner.company_name} ({partner.country})."))
@@ -161,6 +168,16 @@ def partner_login(db: Session, email: str, password: str, settings, request: Req
     if user is not None and user.status != "ACTIVE":
         user = None
     _check_credentials(user, password, settings, request, now)
+    return _open_partner_session(db, user, settings, request, now, "PASSWORD")
+
+
+def partner_google_login(db: Session, user: PartnerUser, settings, request: Request) -> tuple[PartnerUser, Partner, str, bool]:
+    """Sign in an active partner user whose email Google has verified. Two-factor still applies."""
+    return _open_partner_session(db, user, settings, request, utcnow(), "GOOGLE")
+
+
+def _open_partner_session(db: Session, user: PartnerUser, settings, request: Request, now: datetime,
+                          method: str) -> tuple[PartnerUser, Partner, str, bool]:
     partner = db.get(Partner, user.partner_id)
     hours = min(settings.portal_session_hours, int((partner.security_settings or {}).get("session_hours", 72)))
     _, token = start_session(db, "PARTNER_USER", user.id, user.partner_id, hours, mfa_verified=not user.totp_enabled)
@@ -168,7 +185,7 @@ def partner_login(db: Session, email: str, password: str, settings, request: Req
         user.last_login_at = now
     set_partner(db, partner.id)
     audit(db, partner.id, "PARTNER_USER", f"partner_user:{user.id}", "SIGNED_IN", request=request,
-          target_type="user", target_id=user.id, second_factor_pending=user.totp_enabled)
+          target_type="user", target_id=user.id, second_factor_pending=user.totp_enabled, method=method)
     return user, partner, token, user.totp_enabled
 
 

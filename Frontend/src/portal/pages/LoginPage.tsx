@@ -2,9 +2,10 @@ import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { post } from "../api";
 import { usePortal } from "../usePortal";
-import { PortalFrame, ThemeToggle } from "../components/PortalLayout";
+import { AuthShell } from "../components/AuthShell";
 import { Alert, Field, Spinner } from "../components/ui";
 import { KycBadge } from "../components/KycMark";
+import { GoogleButton, OrDivider, useGoogleSignIn } from "../components/GoogleButton";
 
 /** Partner sign-in, with the two-factor step when the account has TOTP enabled. */
 export default function LoginPage() {
@@ -16,7 +17,8 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(params.get("google_error") ?? "");
+  const google = useGoogleSignIn();
   const [busy, setBusy] = useState(false);
   const from = (location.state as { from?: string } | null)?.from ?? "/partner";
 
@@ -46,9 +48,7 @@ export default function LoginPage() {
   };
 
   return (
-    <PortalFrame>
-      <div className="p-auth">
-        <div style={{ position: "fixed", top: 12, right: 12 }}><ThemeToggle /></div>
+    <AuthShell layout="split">
         <form className="p-card p-auth-card p-stack" onSubmit={submit} noValidate>
           <div className="p-row"><KycBadge height={34} /><strong>KYC Partner Portal</strong></div>
           <div>
@@ -60,8 +60,9 @@ export default function LoginPage() {
           {error && <Alert tone="danger">{error}</Alert>}
           {step === "password" ? (
             <>
-              <Field label="Work email"><input className="p-input" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
-              <Field label="Password"><input className="p-input" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
+              {google && <><GoogleButton intent="signin" /><OrDivider /></>}
+              <Field label="Work email" required><input className="p-input" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
+              <Field label="Password" required><input className="p-input" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
             </>
           ) : (
             <Field label="Authentication code">
@@ -75,7 +76,6 @@ export default function LoginPage() {
             New partner? <Link to="/partner/register">Register your company</Link>
           </p>
         </form>
-      </div>
-    </PortalFrame>
+    </AuthShell>
   );
 }

@@ -5,19 +5,21 @@ need `X-Portal-Request: 1`. A partner only ever sees rows of its own partner_id.
 """
 
 import math
+from urllib.parse import urlencode
 from typing import Annotated, Literal
 
 from datetime import datetime, timezone
 from io import BytesIO
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import RedirectResponse
 from PIL import Image, UnidentifiedImageError
 import sqlalchemy as sa
 
 from kyc.api.dependencies import refuse
 from kyc.db.partner_models import Partner, PartnerApplication, PartnerUser, PortalSession
 from kyc.partners import dashboard as dashboards
-from kyc.partners import mfa, service
+from kyc.partners import google, mfa, service
 from kyc.partners.auth import (PARTNER_COOKIE, PartnerPortal, PartnerPortalPendingMfa, check_csrf, clear_session_cookie,
                                set_session_cookie)
 from kyc.partners.roles import PERMISSIONS, ROLES
@@ -68,12 +70,106 @@ def register(body: Registration, request: Request, response: Response):
     check_csrf(request)
     throttle(request, f"portal-register/{client(request)}", 10)
     settings = request.app.state.settings
+    google_email = None
+    if not body.password:
+        ticket = google.read_signup_ticket(settings, request.cookies.get(google.SIGNUP_COOKIE))
+        if ticket is None:
+            raise HTTPException(422, detail="password: Choose a password, or sign up with Google again.")
+        google_email = ticket.email
     with request.app.state.session_factory() as db, db.begin():
-        partner, owner = service.register(db, body, settings, request)
+        partner, owner = service.register(db, body, settings, request, google_email=google_email)
         _, token = service.start_session(db, "PARTNER_USER", owner.id, partner.id, settings.portal_session_hours, True)
         result = {"partner": service.partner_view(partner), "application_status": "PENDING"}
     set_session_cookie(response, request, PARTNER_COOKIE, token, settings.portal_session_hours * 3600)
+    if google_email:
+        _clear_google_cookie(response, request, google.SIGNUP_COOKIE)
     return result
+
+
+# --- Sign in / sign up with Google ---
+
+def _google_cookie(response: Response, request: Request, name: str, value: str, max_age: int) -> None:
+    # Lax, not Strict: the flow cookie must come back on Google's top-level redirect to the callback.
+    response.set_cookie(name, value, max_age=max_age, httponly=True, samesite="lax", path="/api/partner",
+                        secure=bool(request.app.state.settings.portal_cookie_secure))
+
+
+def _clear_google_cookie(response: Response, request: Request, name: str) -> None:
+    response.delete_cookie(name, path="/api/partner", httponly=True, samesite="lax",
+                           secure=bool(request.app.state.settings.portal_cookie_secure))
+
+
+@router.get("/auth/providers")
+def auth_providers(request: Request):
+    """Which extra sign-in methods this server offers."""
+    return {"google": google.configured(request.app.state.settings)}
+
+
+@router.get("/auth/google/start")
+def google_start(request: Request, intent: Literal["signin", "signup"] = "signin"):
+    """Send the browser to Google's account chooser."""
+    throttle(request, f"portal-google/{client(request)}", 20)
+    settings = request.app.state.settings
+    if not google.configured(settings):
+        raise HTTPException(404, detail="Google sign-in is not available.")
+    url, flow = google.start(settings, intent)
+    response = RedirectResponse(url, status_code=303)
+    _google_cookie(response, request, google.FLOW_COOKIE, flow, google.FLOW_SECONDS)
+    return response
+
+
+@router.get("/auth/google/callback")
+def google_callback(request: Request, code: str | None = Query(default=None, max_length=2048),
+                    state: str | None = Query(default=None, max_length=200), error: str | None = Query(default=None, max_length=200)):
+    """Google returns here. Existing partner users are signed in; new emails continue to registration."""
+    throttle(request, f"portal-google/{client(request)}", 20)
+    settings = request.app.state.settings
+    cookie = request.cookies.get(google.FLOW_COOKIE)
+    intent = "signin"
+
+    def back(path: str, message: str) -> RedirectResponse:
+        response = RedirectResponse(f"{path}?{urlencode({'google_error': message})}", status_code=303)
+        _clear_google_cookie(response, request, google.FLOW_COOKIE)
+        return response
+
+    if not google.configured(settings):
+        return back("/partner/login", "Google sign-in is not available.")
+    try:
+        flow = google.read_flow(cookie, state)
+        intent = flow.get("intent", "signin")
+        if error or not code:
+            raise google.GoogleSignInError("Google sign-in was cancelled.")
+        identity = google.exchange(settings, code, flow)
+    except google.GoogleSignInError as failure:
+        request.state.security_reason = "PORTAL_GOOGLE_FAILED"
+        return back("/partner/register" if intent == "signup" else "/partner/login", str(failure))
+
+    with request.app.state.session_factory() as db, db.begin():
+        service.set_platform(db)
+        user = db.scalar(sa.select(PartnerUser).where(PartnerUser.email == identity.email))
+        if user is not None and user.status == "ACTIVE":
+            _, _, token, mfa_required = service.partner_google_login(db, user, settings, request)
+        elif user is not None:
+            return back("/partner/login", "This account is not active. Ask your company's partner owner.")
+        else:
+            token = None
+    if token is not None:
+        response = RedirectResponse("/partner/login?step=mfa" if mfa_required else "/partner", status_code=303)
+        set_session_cookie(response, request, PARTNER_COOKIE, token, settings.portal_session_hours * 3600)
+    else:  # no account yet: carry the verified email into registration
+        response = RedirectResponse("/partner/register?google=1", status_code=303)
+        _google_cookie(response, request, google.SIGNUP_COOKIE, google.signup_ticket(settings, identity), google.SIGNUP_SECONDS)
+    _clear_google_cookie(response, request, google.FLOW_COOKIE)
+    return response
+
+
+@router.get("/auth/google/signup")
+def google_signup(request: Request):
+    """The Google-verified name and email waiting to be registered, if any."""
+    ticket = google.read_signup_ticket(request.app.state.settings, request.cookies.get(google.SIGNUP_COOKIE))
+    if ticket is None:
+        raise HTTPException(404, detail="No Google sign-up in progress.")
+    return {"email": ticket.email, "name": ticket.name}
 
 
 @router.post("/auth/login")
