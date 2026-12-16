@@ -1,0 +1,38 @@
+/// Countries offered in the picker (ISO 3166-1 alpha-2). Cambodia first, then A–Z.
+const countries = <String, String>{
+  'KH': 'Cambodia',
+  'AU': 'Australia',
+  'BD': 'Bangladesh',
+  'BN': 'Brunei',
+  'CA': 'Canada',
+  'CN': 'China',
+  'FR': 'France',
+  'DE': 'Germany',
+  'HK': 'Hong Kong',
+  'IN': 'India',
+  'ID': 'Indonesia',
+  'IT': 'Italy',
+  'JP': 'Japan',
+  'KR': 'South Korea',
+  'LA': 'Laos',
+  'MY': 'Malaysia',
+  'MM': 'Myanmar',
+  'NP': 'Nepal',
+  'NL': 'Netherlands',
+  'NZ': 'New Zealand',
+  'PK': 'Pakistan',
+  'PH': 'Philippines',
+  'SG': 'Singapore',
+  'ES': 'Spain',
+  'LK': 'Sri Lanka',
+  'TW': 'Taiwan',
+  'TH': 'Thailand',
+  'TL': 'Timor-Leste',
+  'AE': 'United Arab Emirates',
+  'GB': 'United Kingdom',
+  'US': 'United States',
+  'VN': 'Vietnam',
+};
+
+/// The flag emoji for a country code (two regional indicator symbols).
+String flag(String code) => String.fromCharCodes(code.toUpperCase().codeUnits.map((unit) => 0x1F1E6 + unit - 65));
