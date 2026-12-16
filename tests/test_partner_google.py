@@ -55,6 +55,15 @@ class ExchangeTests(unittest.TestCase):
             with self.subTest(answer=answer), self.assertRaises(google.GoogleSignInError):
                 google.exchange(SETTINGS, "c", flow, post=lambda url, fields, answer=answer: answer)
 
+    def test_local_redirect_override(self):
+        from kyc.core.config import Settings
+        local = "http://localhost:3000/api/partner/auth/google/callback"
+        self.assertEqual(Settings.google_redirect(local), local)
+        for bad in ["http://evil.example/api/partner/auth/google/callback", "http://localhost:3000/elsewhere"]:
+            with self.assertRaises(ValueError):
+                Settings.google_redirect(bad)
+        self.assertEqual(google.redirect_uri(SimpleNamespace(**{**vars(SETTINGS), "partner_google_redirect_uri": local})), local)
+
     def test_flow_state_must_match_and_be_fresh(self):
         url, cookie = google.start(SETTINGS, "signup")
         state = parse_qs(urlsplit(url).query)["state"][0]

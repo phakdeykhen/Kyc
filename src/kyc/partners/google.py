@@ -53,7 +53,8 @@ def configured(settings) -> bool:
 
 
 def redirect_uri(settings) -> str:
-    return settings.integration_public_base_url.rstrip("/") + CALLBACK_PATH
+    override = getattr(settings, "partner_google_redirect_uri", None)
+    return override or settings.integration_public_base_url.rstrip("/") + CALLBACK_PATH
 
 
 def start(settings, intent: str) -> tuple[str, str]:
