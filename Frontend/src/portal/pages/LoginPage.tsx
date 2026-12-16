@@ -4,6 +4,7 @@ import { post } from "../api";
 import { usePortal } from "../usePortal";
 import { PortalFrame, ThemeToggle } from "../components/PortalLayout";
 import { Alert, Field, Spinner } from "../components/ui";
+import { KycBadge } from "../components/KycMark";
 
 /** Partner sign-in, with the two-factor step when the account has TOTP enabled. */
 export default function LoginPage() {
@@ -49,7 +50,7 @@ export default function LoginPage() {
       <div className="p-auth">
         <div style={{ position: "fixed", top: 12, right: 12 }}><ThemeToggle /></div>
         <form className="p-card p-auth-card p-stack" onSubmit={submit} noValidate>
-          <div className="p-row"><span className="p-logo">K</span><strong>KYC Partner Portal</strong></div>
+          <div className="p-row"><KycBadge height={34} /><strong>KYC Partner Portal</strong></div>
           <div>
             <h1>{step === "password" ? "Sign in" : "Two-factor authentication"}</h1>
             <p className="p-muted" style={{ marginTop: 4 }}>

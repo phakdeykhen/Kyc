@@ -419,3 +419,28 @@
 .p-search-bar:focus-within { box-shadow: 0 0 0 2px var(--p-accent-soft); }
 .p-search.open .p-search-bar:focus-within { box-shadow: 0 1px 6px rgba(0,0,0,.28); }
 .p-main { overflow-x: clip; }
+
+/* Settings, Google Account style: grouped rows on the overview, one setting per page */
+.p-settings-page { max-width: 720px; }
+.p-settings { display: flex; flex-direction: column; gap: 20px; }
+.p-list-heading { font-size: 15px !important; font-weight: 500 !important; margin: 0 0 10px 8px !important; color: var(--p-text); }
+.p-settings .p-list { max-width: none; }
+.p-status-chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 4px; border-radius: 999px; font-size: 13px; font-weight: 500; }
+.p-status-chip.on { background: #0b4a6f; color: #c2e7ff; }
+.p-status-chip.on .tick { width: 17px; height: 17px; border-radius: 50%; background: #7fcfff; color: #0b4a6f; display: grid; place-items: center; }
+.p-status-chip.off { background: var(--p-raised); color: var(--p-muted); padding-left: 8px; }
+.p-status-chip.info { background: var(--p-accent-soft); color: var(--p-accent-strong); padding-left: 10px; }
+.theme-light .p-status-chip.on { background: #d3e3fd; color: #041e49; }
+.theme-light .p-status-chip.on .tick { background: #0b57d0; color: #fff; }
+.p-list-note { color: var(--p-muted); font-size: 13.5px; margin: 0 0 8px 8px; }
+.p-suggest { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--p-border-strong); color: var(--p-text) !important; font-size: 13px; font-weight: 500; text-decoration: none !important; }
+.p-suggest:hover { background: var(--p-raised); }
+.p-suggest svg:first-child { color: var(--p-accent-strong); }
+.p-suggest svg:last-child { color: var(--p-faint); }
+.p-subpage-head { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 20px -8px; }
+.p-subpage-head .p-icon-btn { margin-top: -6px; color: var(--p-text); }
+.p-subpage-head p { color: var(--p-muted); margin-top: 4px; }
+.p-settings-page .p-card { border-radius: 24px; }
+.p-settings-page .p-card-head { display: none; }
+.p-settings-page .p-card-pad { padding: 24px; }
+.p-avatar.default { background: none; }

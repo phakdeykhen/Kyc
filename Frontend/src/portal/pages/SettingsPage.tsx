@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
-import { Bell, Building2, ChevronRight, ImageUp, KeyRound, ShieldCheck, ShieldEllipsis, Trash2, type LucideIcon } from "lucide-react";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Bell, Building2, Check, ChevronRight, Clock, Globe, ImageUp, KeyRound, Network, Plus, ShieldCheck, ShieldEllipsis, Trash2, UsersRound, X, type LucideIcon } from "lucide-react";
 import { CompanyAvatar } from "../components/PortalHeader";
 import { del, get, patch, portalFetch, post, put } from "../api";
 import { usePortal } from "../usePortal";
 import { useAsync } from "../useAsync";
 import type { Partner } from "../types";
 import { Alert, CopyButton, ErrorAlert, Field, Loading, PageHead, Spinner } from "../components/ui";
-import { dateTime } from "../format";
+import { dateOnly, dateTime } from "../format";
 
 interface SettingsView {
   notification_preferences: Record<string, boolean>;
@@ -78,7 +78,7 @@ function LogoField({ partner, editable, onChange }: { partner: Partner; editable
 
 function ProfileCard() {
   const { can, refresh } = usePortal();
-  const { data, error, loading, setData } = useAsync((signal) => get<Partner>("/api/partner/profile", undefined, signal), []);
+  const { data, error, loading } = useAsync((signal) => get<Partner>("/api/partner/profile", undefined, signal), []);
   const [form, setForm] = useState({ company_name: "", website: "", contact_name: "", contact_phone: "", business_address: "" });
   const save = useSaver();
   useEffect(() => {
@@ -95,7 +95,6 @@ function ProfileCard() {
         {save.done && <Alert tone="success">{save.done}</Alert>}
         {loading ? <Loading /> : data && (
           <>
-          <LogoField partner={data} editable={editable} onChange={async (next) => { setData(next); await refresh(); }} />
           <dl className="p-facts">
             <div><dt>Registration number</dt><dd>{data.registration_number}</dd></div>
             <div><dt>Country</dt><dd>{data.country}</dd></div>
@@ -220,58 +219,138 @@ function NotificationsCard({ preferences }: { preferences: Record<string, boolea
 }
 
 /** Google Account style summary: one row per section, click to jump to its card. */
+function LogoCard() {
+  const { me, can, refresh } = usePortal();
+  if (!me) return null;
+  return (
+    <div className="p-card">
+      <div className="p-card-head"><div><h2>Company logo</h2><p>Shown in the portal header, account menu and navigation.</p></div></div>
+      <div className="p-card-pad"><LogoField partner={me.partner} editable={can("settings:manage")} onChange={() => refresh()} /></div>
+    </div>
+  );
+}
+
+type Chip = { tone: "on" | "off" | "info"; text: string };
+interface Row { section: string; icon: LucideIcon; title: string; sub?: string; chip?: Chip; leading?: "logo" }
+interface Group { title?: string; rows: Row[] }
+
+/** Google Account style status pill: blue tick for On, neutral for Off. */
+function StatusChip({ chip }: { chip: Chip }) {
+  return (
+    <span className={`p-status-chip ${chip.tone}`}>
+      {chip.tone === "on" ? <span className="tick"><Check size={11} strokeWidth={3.5} /></span> : chip.tone === "off" ? <X size={13} strokeWidth={2.5} /> : null}
+      {chip.text}
+    </span>
+  );
+}
+
+const SECTIONS: Record<string, { title: string; description: string }> = {
+  profile: { title: "Company profile", description: "Name, contact details and address. Registration number and country are fixed." },
+  logo: { title: "Company logo", description: "Upload, change or remove your company logo." },
+  password: { title: "Password", description: "Change the password you use to sign in." },
+  "two-factor": { title: "Two-factor authentication", description: "Protect your account with an authenticator app." },
+  security: { title: "API & account security", description: "Company-wide rules for every member and new API key." },
+  notifications: { title: "Notifications", description: "Choose which events you hear about." },
+};
+
 function SettingsOverview({ data }: { data: SettingsView }) {
   const { me } = usePortal();
+  const navigate = useNavigate();
+  if (!me) return null;
+  const total = Object.keys(NOTIFICATIONS).length;
   const enabled = Object.keys(NOTIFICATIONS).filter((key) => data.notification_preferences[key] ?? true).length;
   const allow = data.security.ip_allowlist.length;
-  const rows: { id: string; icon: LucideIcon; title: string; sub: string }[] = [
-    { id: "settings-profile", icon: Building2, title: "Company profile", sub: me?.partner.company_name ?? "" },
-    { id: "settings-password", icon: KeyRound, title: "Password", sub: `Last changed ${dateTime(data.password_changed_at)}` },
-    { id: "settings-2fa", icon: ShieldCheck, title: "Two-factor authentication", sub: data.two_factor_enabled ? "On" : "Off" },
-    { id: "settings-security", icon: ShieldEllipsis, title: "API & account security", sub: `${allow ? `${allow} allow-listed network${allow === 1 ? "" : "s"}` : "Any network"} · ${data.security.session_hours} h sessions` },
-    { id: "settings-notifications", icon: Bell, title: "Notifications", sub: `${enabled} of ${Object.keys(NOTIFICATIONS).length} on` },
+  const on = (value: boolean, since?: string | null): Chip => value ? { tone: "on", text: since ? `On since ${dateOnly(since)}` : "On" } : { tone: "off", text: "Off" };
+  const groups: Group[] = [
+    { title: "Your company", rows: [
+      { section: "profile", icon: Building2, title: "Company profile", sub: `${me.partner.company_name} · ${me.partner.contact_name}` },
+      { section: "logo", icon: ImageUp, title: "Company logo", sub: me.partner.logo_url ? "Uploaded" : "No logo yet", leading: "logo" },
+      { section: "profile", icon: Globe, title: "Website", sub: me.partner.website || "Not set" },
+    ] },
+    { title: "How you sign in", rows: [
+      { section: "two-factor", icon: ShieldCheck, title: "Two-factor authentication", chip: on(data.two_factor_enabled) },
+      { section: "password", icon: KeyRound, title: "Password", sub: data.password_changed_at ? `Last changed ${dateOnly(data.password_changed_at)}` : "Never changed" },
+      { section: "security", icon: Clock, title: "Session length", sub: `Sign in again after ${data.security.session_hours} hours` },
+    ] },
+    { title: "Team and API security", rows: [
+      { section: "security", icon: UsersRound, title: "Require two-factor for all members", chip: on(data.security.require_two_factor) },
+      { section: "security", icon: Network, title: "Default IP allow-list for new API keys", sub: allow ? `${allow} network${allow === 1 ? "" : "s"}` : "Any network" },
+    ] },
+    { title: "Notifications", rows: [
+      { section: "notifications", icon: Bell, title: "Email notifications", chip: enabled ? { tone: "on", text: `${enabled} of ${total} on` } : { tone: "off", text: "Off" } },
+    ] },
   ];
+  const suggestions = [
+    !data.two_factor_enabled && { label: "Turn on two-factor authentication", section: "two-factor", icon: ShieldCheck },
+    !me.partner.logo_url && { label: "Add your company logo", section: "logo", icon: ImageUp },
+    !allow && { label: "Restrict API key networks", section: "security", icon: Network },
+    !me.partner.website && { label: "Add your website", section: "profile", icon: Globe },
+  ].filter(Boolean) as { label: string; section: string; icon: LucideIcon }[];
   return (
-    <ul className="p-list">
-      {rows.map((row) => (
-        <li key={row.id}>
-          <button className="p-list-row" onClick={() => document.getElementById(row.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-            <row.icon size={22} />
-            <span className="p-list-text"><div className="p-list-title">{row.title}</div><div className="p-list-sub">{row.sub}</div></span>
-            <ChevronRight size={18} className="p-list-end" />
-          </button>
-        </li>
+    <div className="p-settings">
+      {groups.map((group) => (
+        <section key={group.title}>
+          {group.title && <h2 className="p-list-heading">{group.title}</h2>}
+          <ul className="p-list">
+            {group.rows.map((row) => (
+              <li key={row.title}>
+                <button className="p-list-row" onClick={() => navigate(`/partner/settings/${row.section}`)}>
+                  {row.leading === "logo" && me.partner.logo_url ? <CompanyAvatar partner={me.partner} size={28} /> : <row.icon size={22} />}
+                  <span className="p-list-text">
+                    <div className="p-list-title">{row.title}</div>
+                    {row.sub && <div className="p-list-sub">{row.sub}</div>}
+                    {row.chip && <div style={{ marginTop: 4 }}><StatusChip chip={row.chip} /></div>}
+                  </span>
+                  <ChevronRight size={18} className="p-list-end" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       ))}
-    </ul>
+      {suggestions.length > 0 && (
+        <section>
+          <p className="p-list-note">You can make your account more complete</p>
+          <div className="p-row">
+            {suggestions.map((item) => (
+              <Link key={item.label} className="p-suggest" to={`/partner/settings/${item.section}`}><item.icon size={15} />{item.label}<Plus size={14} /></Link>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
   );
 }
 
 export default function SettingsPage() {
   const { refresh } = usePortal();
-  const { hash } = useLocation();
+  const { section } = useParams();
   const { data, error, loading, reload } = useAsync((signal) => get<SettingsView>("/api/partner/settings", undefined, signal), []);
-  const ready = !!data;
-  useEffect(() => {
-    // Links such as /partner/settings#settings-profile (header search, account panel) land on their section.
-    if (ready && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [ready, hash]);
   const changed = async () => { await reload(); await refresh(); };
+  useEffect(() => { window.scrollTo({ top: 0 }); }, [section]);
+  if (section && !SECTIONS[section]) return <Navigate to="/partner/settings" replace />;
+  const meta = section ? SECTIONS[section] : null;
   return (
-    <>
-      <PageHead title="Settings" description="Company profile, account security and notifications." />
+    <div className="p-settings-page">
+      {meta ? (
+        <div className="p-subpage-head">
+          <Link to="/partner/settings" className="p-icon-btn" aria-label="Back to settings"><ArrowLeft size={20} /></Link>
+          <div>
+            <h1>{meta.title}</h1><p>{meta.description}</p>
+            {section === "two-factor" && data && <div style={{ marginTop: 10 }}><StatusChip chip={data.two_factor_enabled ? { tone: "on", text: "On" } : { tone: "off", text: "Off" }} /></div>}
+          </div>
+        </div>
+      ) : <PageHead title="Settings" description="Manage your company, how you sign in, and what you hear about." />}
       <ErrorAlert error={error} onRetry={reload} />
       {loading && !data ? <div className="p-card"><Loading rows={6} /></div> : data && (
-        <div className="p-stack">
-          <SettingsOverview data={data} />
-          <div id="settings-profile" className="p-anchor"><ProfileCard /></div>
-          <div className="p-grid p-grid-2" style={{ alignItems: "start" }}>
-            <div id="settings-password" className="p-anchor"><PasswordCard changedAt={data.password_changed_at} /></div>
-            <div id="settings-2fa" className="p-anchor"><TwoFactorCard enabled={data.two_factor_enabled} onChange={changed} /></div>
-          </div>
-          <div id="settings-security" className="p-anchor"><SecurityCard key={JSON.stringify(data.security)} security={data.security} onChange={changed} /></div>
-          <div id="settings-notifications" className="p-anchor"><NotificationsCard preferences={data.notification_preferences} /></div>
-        </div>
+        !section ? <SettingsOverview data={data} />
+          : section === "profile" ? <ProfileCard />
+          : section === "logo" ? <LogoCard />
+          : section === "password" ? <PasswordCard changedAt={data.password_changed_at} />
+          : section === "two-factor" ? <TwoFactorCard enabled={data.two_factor_enabled} onChange={changed} />
+          : section === "security" ? <SecurityCard key={JSON.stringify(data.security)} security={data.security} onChange={changed} />
+          : <NotificationsCard preferences={data.notification_preferences} />
       )}
-    </>
+    </div>
   );
 }

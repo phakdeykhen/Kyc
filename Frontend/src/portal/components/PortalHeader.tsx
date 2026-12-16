@@ -4,6 +4,7 @@ import { BookOpen, Building2, Clock, LogOut, Menu, Moon, Pencil, Search, Setting
 import type { LucideIcon } from "lucide-react";
 import { AVAILABLE_ROUTES, NAV } from "../nav";
 import { portalFetch } from "../api";
+import { KycMark } from "./KycMark";
 import { usePortal } from "../usePortal";
 import type { Environment, Partner } from "../types";
 
@@ -21,16 +22,12 @@ function useDismiss(open: boolean, close: () => void) {
   return ref;
 }
 
-function initials(name: string) {
-  return name.split(/\s+/).filter(Boolean).map((part) => part[0]).slice(0, 2).join("").toUpperCase() || "?";
-}
-
-/** The company logo, or the company's initials on a coloured disc. */
+/** The company logo, or the default KYC mark until one is uploaded. */
 export function CompanyAvatar({ partner, size = 32, square = false }: { partner: Pick<Partner, "company_name" | "logo_url">; size?: number; square?: boolean }) {
   const style = { width: size, height: size, fontSize: Math.round(size * 0.38), borderRadius: square ? Math.round(size * 0.28) : "50%" };
   return partner.logo_url
     ? <img className="p-avatar img" src={partner.logo_url} alt={`${partner.company_name} logo`} style={style} />
-    : <span className="p-avatar" style={style} aria-hidden>{initials(partner.company_name)}</span>;
+    : <span className="p-avatar default" style={{ width: size, height: size }} title={`${partner.company_name}: no logo uploaded`}><KycMark size={size} /></span>;
 }
 
 function EnvironmentSelector() {
@@ -57,11 +54,12 @@ function EnvironmentSelector() {
 interface SearchItem { label: string; to: string; group: string; icon: LucideIcon; keywords?: string }
 
 const SETTINGS_ITEMS: SearchItem[] = [
-  { label: "Company profile and logo", to: "/partner/settings#settings-profile", group: "Account", icon: Building2, keywords: "logo company name address website phone" },
-  { label: "Change password", to: "/partner/settings#settings-password", group: "Account", icon: Settings, keywords: "password security" },
-  { label: "Two-factor authentication", to: "/partner/settings#settings-2fa", group: "Account", icon: Settings, keywords: "2fa mfa totp authenticator" },
-  { label: "API & account security", to: "/partner/settings#settings-security", group: "Account", icon: Settings, keywords: "ip allowlist session" },
-  { label: "Notification preferences", to: "/partner/settings#settings-notifications", group: "Account", icon: Settings, keywords: "email alerts" },
+  { label: "Company profile", to: "/partner/settings/profile", group: "Account", icon: Building2, keywords: "company name address website phone contact" },
+  { label: "Company logo", to: "/partner/settings/logo", group: "Account", icon: Building2, keywords: "logo image brand" },
+  { label: "Change password", to: "/partner/settings/password", group: "Account", icon: Settings, keywords: "password security" },
+  { label: "Two-factor authentication", to: "/partner/settings/two-factor", group: "Account", icon: Settings, keywords: "2fa mfa totp authenticator" },
+  { label: "API & account security", to: "/partner/settings/security", group: "Account", icon: Settings, keywords: "ip allowlist session" },
+  { label: "Notification preferences", to: "/partner/settings/notifications", group: "Account", icon: Settings, keywords: "email alerts" },
 ];
 const RECENT_KEY = "kyc-portal-recent-search";
 const GROUPS = ["Overview", "Developers", "Account"];
@@ -209,9 +207,9 @@ function AccountPanel() {
               <div className="p-account-email">{me.user.email}</div>
               <span className="p-account-role">{me.user.role_name}</span>
               {error && <div className="p-account-error" role="alert">{error}</div>}
-              <button className="p-account-manage" onClick={() => go("/partner/settings#settings-profile")}>Manage company profile</button>
+              <button className="p-account-manage" onClick={() => go("/partner/settings/profile")}>Manage company profile</button>
             </div>
-            <button className="p-account-row" onClick={() => go("/partner/settings#settings-profile")}>
+            <button className="p-account-row" onClick={() => go("/partner/settings/profile")}>
               <CompanyAvatar partner={me.partner} size={32} />
               <span><strong>{me.partner.company_name}</strong><small>{me.partner.website || me.partner.company_email}</small></span>
             </button>

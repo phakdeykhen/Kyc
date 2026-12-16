@@ -74,6 +74,7 @@ const routes: RouteObject[] = [
           { path: "/partner", element: <PartnerDashboard /> },
           { path: "/partner/application", element: <PartnerApplication /> },
           { path: "/partner/settings", element: <PartnerSettings /> },
+          { path: "/partner/settings/:section", element: <PartnerSettings /> },
           { path: "/partner/api-keys", element: <PartnerApiKeys /> },
           { path: "/partner/docs", element: <PartnerDocs /> },
           { path: "/partner/playground", element: <PartnerPlayground /> },
