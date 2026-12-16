@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { Bell, Building2, ChevronRight, KeyRound, ShieldCheck, ShieldEllipsis, type LucideIcon } from "lucide-react";
 import { get, patch, post, put } from "../api";
 import { usePortal } from "../usePortal";
 import { useAsync } from "../useAsync";
@@ -166,6 +166,33 @@ function NotificationsCard({ preferences }: { preferences: Record<string, boolea
   );
 }
 
+/** Google Account style summary: one row per section, click to jump to its card. */
+function SettingsOverview({ data }: { data: SettingsView }) {
+  const { me } = usePortal();
+  const enabled = Object.keys(NOTIFICATIONS).filter((key) => data.notification_preferences[key] ?? true).length;
+  const allow = data.security.ip_allowlist.length;
+  const rows: { id: string; icon: LucideIcon; title: string; sub: string }[] = [
+    { id: "settings-profile", icon: Building2, title: "Company profile", sub: me?.partner.company_name ?? "" },
+    { id: "settings-password", icon: KeyRound, title: "Password", sub: `Last changed ${dateTime(data.password_changed_at)}` },
+    { id: "settings-2fa", icon: ShieldCheck, title: "Two-factor authentication", sub: data.two_factor_enabled ? "On" : "Off" },
+    { id: "settings-security", icon: ShieldEllipsis, title: "API & account security", sub: `${allow ? `${allow} allow-listed network${allow === 1 ? "" : "s"}` : "Any network"} · ${data.security.session_hours} h sessions` },
+    { id: "settings-notifications", icon: Bell, title: "Notifications", sub: `${enabled} of ${Object.keys(NOTIFICATIONS).length} on` },
+  ];
+  return (
+    <ul className="p-list">
+      {rows.map((row) => (
+        <li key={row.id}>
+          <button className="p-list-row" onClick={() => document.getElementById(row.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+            <row.icon size={22} />
+            <span className="p-list-text"><div className="p-list-title">{row.title}</div><div className="p-list-sub">{row.sub}</div></span>
+            <ChevronRight size={18} className="p-list-end" />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function SettingsPage() {
   const { refresh } = usePortal();
   const { data, error, loading, reload } = useAsync((signal) => get<SettingsView>("/api/partner/settings", undefined, signal), []);
@@ -176,13 +203,14 @@ export default function SettingsPage() {
       <ErrorAlert error={error} onRetry={reload} />
       {loading && !data ? <div className="p-card"><Loading rows={6} /></div> : data && (
         <div className="p-stack">
-          <ProfileCard />
+          <SettingsOverview data={data} />
+          <div id="settings-profile" className="p-anchor"><ProfileCard /></div>
           <div className="p-grid p-grid-2" style={{ alignItems: "start" }}>
-            <PasswordCard changedAt={data.password_changed_at} />
-            <TwoFactorCard enabled={data.two_factor_enabled} onChange={changed} />
+            <div id="settings-password" className="p-anchor"><PasswordCard changedAt={data.password_changed_at} /></div>
+            <div id="settings-2fa" className="p-anchor"><TwoFactorCard enabled={data.two_factor_enabled} onChange={changed} /></div>
           </div>
-          <SecurityCard key={JSON.stringify(data.security)} security={data.security} onChange={changed} />
-          <NotificationsCard preferences={data.notification_preferences} />
+          <div id="settings-security" className="p-anchor"><SecurityCard key={JSON.stringify(data.security)} security={data.security} onChange={changed} /></div>
+          <div id="settings-notifications" className="p-anchor"><NotificationsCard preferences={data.notification_preferences} /></div>
         </div>
       )}
     </>

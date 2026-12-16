@@ -3,26 +3,29 @@ import {
   BookOpen, ClipboardCheck, CreditCard, FlaskConical, Gauge, KeyRound, LayoutDashboard, Rocket, ScrollText, Settings, Users, Webhook,
 } from "lucide-react";
 
-interface NavItem { to: string; label: string; icon: LucideIcon; permission?: string; activeOnly?: boolean }
+/** Colour of the round icon chip, Google Account style. Styles live in portal.css (.tone-*). */
+export type NavTone = "blue" | "indigo" | "purple" | "green" | "teal" | "orange" | "pink" | "yellow";
+
+interface NavItem { to: string; label: string; icon: LucideIcon; tone: NavTone; permission?: string; activeOnly?: boolean }
 
 export const NAV: { section: string; items: NavItem[] }[] = [
   { section: "Overview", items: [
-    { to: "/partner", label: "Dashboard", icon: LayoutDashboard, permission: "dashboard:read" },
-    { to: "/partner/application", label: "Application status", icon: ClipboardCheck },
+    { to: "/partner", label: "Dashboard", icon: LayoutDashboard, tone: "blue", permission: "dashboard:read" },
+    { to: "/partner/application", label: "Application status", icon: ClipboardCheck, tone: "green" },
   ] },
   { section: "Developers", items: [
-    { to: "/partner/api-keys", label: "API keys", icon: KeyRound, permission: "keys:read", activeOnly: true },
-    { to: "/partner/docs", label: "Documentation", icon: BookOpen },
-    { to: "/partner/playground", label: "Testing playground", icon: FlaskConical, permission: "playground:run", activeOnly: true },
-    { to: "/partner/webhooks", label: "Webhooks", icon: Webhook, permission: "webhooks:read", activeOnly: true },
-    { to: "/partner/logs", label: "API logs", icon: ScrollText, permission: "logs:read", activeOnly: true },
-    { to: "/partner/usage", label: "Usage & quotas", icon: Gauge, permission: "usage:read", activeOnly: true },
+    { to: "/partner/api-keys", label: "API keys", icon: KeyRound, tone: "yellow", permission: "keys:read", activeOnly: true },
+    { to: "/partner/docs", label: "Documentation", icon: BookOpen, tone: "indigo" },
+    { to: "/partner/playground", label: "Testing playground", icon: FlaskConical, tone: "purple", permission: "playground:run", activeOnly: true },
+    { to: "/partner/webhooks", label: "Webhooks", icon: Webhook, tone: "teal", permission: "webhooks:read", activeOnly: true },
+    { to: "/partner/logs", label: "API logs", icon: ScrollText, tone: "blue", permission: "logs:read", activeOnly: true },
+    { to: "/partner/usage", label: "Usage & quotas", icon: Gauge, tone: "orange", permission: "usage:read", activeOnly: true },
   ] },
   { section: "Account", items: [
-    { to: "/partner/go-live", label: "Go live", icon: Rocket, permission: "golive:manage", activeOnly: true },
-    { to: "/partner/billing", label: "Billing", icon: CreditCard, permission: "billing:read", activeOnly: true },
-    { to: "/partner/team", label: "Team", icon: Users, permission: "team:read", activeOnly: true },
-    { to: "/partner/settings", label: "Settings", icon: Settings },
+    { to: "/partner/go-live", label: "Go live", icon: Rocket, tone: "pink", permission: "golive:manage", activeOnly: true },
+    { to: "/partner/billing", label: "Billing", icon: CreditCard, tone: "purple", permission: "billing:read", activeOnly: true },
+    { to: "/partner/team", label: "Team", icon: Users, tone: "pink", permission: "team:read", activeOnly: true },
+    { to: "/partner/settings", label: "Settings", icon: Settings, tone: "teal" },
   ] },
 ];
 

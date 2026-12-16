@@ -108,7 +108,7 @@ export default function PortalLayout() {
                   <div className="p-nav-section">{group.section}</div>
                   {items.map((item) => (
                     <NavLink key={item.to} to={item.to} end={item.to === "/partner"} className={({ isActive }) => `p-nav-link ${isActive ? "active" : ""}`} title={collapsed ? item.label : undefined}>
-                      <item.icon size={16} /><span className="p-nav-label">{item.label}</span>
+                      <span className={`p-nav-icon tone-${item.tone}`}><item.icon size={18} strokeWidth={2.25} /></span><span className="p-nav-label">{item.label}</span>
                     </NavLink>
                   ))}
                 </div>
