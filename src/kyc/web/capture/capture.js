@@ -471,7 +471,8 @@ function liveHints(time, version) {
     const sharpness = lapSq / n - (lapSum / n) ** 2;
     // Exposure and focus only; whether a document is in frame is decided server-side.
     let hint = state.mode === "liveness" ? "Light and focus OK. Press Start, then follow each instruction."
-      : state.mode === "selfie" ? "Light and focus OK. Center your face in the oval and look at the camera." : "Light and focus OK. Fit the document in the frame and take the photo.";
+      : state.mode === "selfie" ? (HOSTED ? "Light and focus OK. Center your face, then tap the shutter." : "Light and focus OK. Center your face in the oval and look at the camera.")
+      : "Light and focus OK. Fit the document in the frame and take the photo.";
     if (mean < 60) hint = TEXT.MORE_LIGHT;
     else if (mean > 225) hint = TEXT.LESS_LIGHT;
     else if (sharpness < 40) hint = TEXT.HOLD_STILL;
@@ -570,6 +571,12 @@ async function submitSelfie(blob) {
     await refreshSession();
   }
   if (accepted) {
+    if (HOSTED) {  // show the tick on the circle for a moment before the next step
+      const stage = $("selfie-video").parentElement;
+      stage.classList.add("captured");
+      await wait(900);
+      stage.classList.remove("captured");
+    }
     stopCamera();
     state.current = null;
     if (body.status === "LIVENESS_REQUIRED") {
@@ -973,7 +980,7 @@ if (HOSTED) (async function loadHostedSession() {
     const englishTitles = { "selfie-title": "Take a selfie", "liveness-title": "Movement check", "processing-title": "Verifying your ID",
       "shoot": "Take photo", "selfie-shoot": "Take selfie" };
     for (const [id, label] of Object.entries(englishTitles)) $(id).textContent = label;
-    $("selfie-title").nextElementSibling.textContent = "Look straight at the camera with your face inside the circle, both eyes visible and even light.";
+    $("selfie-title").nextElementSibling.textContent = "Hold your phone at eye level, about an arm's length away. Keep both eyes visible and use even light.";
     if (hostedContext.locale === "km") {
       const labels = { "selfie-title": "ថតរូបមុខរបស់អ្នក", "liveness-title": "បញ្ជាក់ថាអ្នកកំពុងនៅទីនេះ",
         "processing-title": "កំពុងពិនិត្យឯកសាររបស់អ្នក", "result-title": "លទ្ធផល", "shoot": "ថតរូបឯកសារ",
