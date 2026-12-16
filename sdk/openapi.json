@@ -387,6 +387,22 @@
         "title": "ApplicationCreate",
         "type": "object"
       },
+      "ApplicationDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "title": "ApplicationDecision",
+        "type": "object"
+      },
       "Body_enrollment_frame_v1_face_enrollments_sessions__identifier__frames_post": {
         "properties": {
           "frame": {
@@ -1146,6 +1162,45 @@
         ],
         "title": "CheckResult",
         "type": "string"
+      },
+      "CheckResultItem": {
+        "properties": {
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reason Codes",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "REVIEW",
+              "NOT_SUPPORTED",
+              "NOT_APPLICABLE",
+              "NOT_RUN",
+              "ERROR"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_name",
+          "group",
+          "status"
+        ],
+        "title": "CheckResultItem",
+        "type": "object"
       },
       "ClientTokenResponse": {
         "properties": {
@@ -1908,15 +1963,21 @@
             "$ref": "#/components/schemas/CheckResult"
           },
           "score": {
-            "description": "Cosine similarity; not an identity probability.",
-            "maximum": 1.0,
-            "minimum": -1.0,
-            "title": "Score",
-            "type": "number"
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": -1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Withheld from client results: a raw similarity is not an identity probability.",
+            "title": "Score"
           }
         },
         "required": [
-          "score",
           "metric",
           "result",
           "policy_version",
@@ -2073,6 +2134,115 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "KeyCreate": {
+        "properties": {
+          "allowed_cidrs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Cidrs"
+          },
+          "environment": {
+            "enum": [
+              "SANDBOX",
+              "PRODUCTION"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "expires_in_days": {
+            "anyOf": [
+              {
+                "maximum": 730.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires In Days"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 7,
+            "title": "Permissions",
+            "type": "array"
+          },
+          "rate_limit_per_minute": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Limit Per Minute"
+          }
+        },
+        "required": [
+          "environment",
+          "name"
+        ],
+        "title": "KeyCreate",
+        "type": "object"
+      },
+      "KeyRotate": {
+        "properties": {
+          "grace_hours": {
+            "default": 0,
+            "maximum": 72.0,
+            "minimum": 0.0,
+            "title": "Grace Hours",
+            "type": "integer"
+          }
+        },
+        "title": "KeyRotate",
+        "type": "object"
+      },
+      "Login": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "Login",
+        "type": "object"
+      },
       "MRZCheckDigit": {
         "additionalProperties": false,
         "properties": {
@@ -2098,6 +2268,225 @@
           "valid"
         ],
         "title": "MRZCheckDigit",
+        "type": "object"
+      },
+      "MfaCode": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "MfaCode",
+        "type": "object"
+      },
+      "NfcSimulation": {
+        "additionalProperties": false,
+        "properties": {
+          "applicant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applicant Id"
+          },
+          "scenario": {
+            "default": "GENUINE",
+            "enum": [
+              "GENUINE",
+              "TAMPERED_DATA",
+              "UNTRUSTED_ISSUER",
+              "CLONED_CHIP",
+              "NO_ACTIVE_AUTHENTICATION"
+            ],
+            "title": "Scenario",
+            "type": "string"
+          }
+        },
+        "title": "NfcSimulation",
+        "type": "object"
+      },
+      "NotificationPreferences": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key_events": {
+            "default": true,
+            "title": "Api Key Events",
+            "type": "boolean"
+          },
+          "application_updates": {
+            "default": true,
+            "title": "Application Updates",
+            "type": "boolean"
+          },
+          "billing": {
+            "default": true,
+            "title": "Billing",
+            "type": "boolean"
+          },
+          "quota_warnings": {
+            "default": true,
+            "title": "Quota Warnings",
+            "type": "boolean"
+          },
+          "webhook_failures": {
+            "default": true,
+            "title": "Webhook Failures",
+            "type": "boolean"
+          }
+        },
+        "title": "NotificationPreferences",
+        "type": "object"
+      },
+      "PasswordChange": {
+        "additionalProperties": false,
+        "properties": {
+          "current_password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string"
+          },
+          "new_password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "New Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "PasswordChange",
+        "type": "object"
+      },
+      "ProfileUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "business_address": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 5,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Address"
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Name"
+          },
+          "contact_phone": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "minLength": 6,
+                "pattern": "^\\+?[0-9 ()-]{6,32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Phone"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          }
+        },
+        "title": "ProfileUpdate",
+        "type": "object"
+      },
+      "QuotaUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_services": {
+            "items": {
+              "enum": [
+                "OCR",
+                "MRZ",
+                "NFC",
+                "FACE_MATCH",
+                "LIVENESS"
+              ],
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Allowed Services",
+            "type": "array"
+          },
+          "daily_limit": {
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Daily Limit",
+            "type": "integer"
+          },
+          "monthly_quota": {
+            "maximum": 100000000.0,
+            "minimum": 0.0,
+            "title": "Monthly Quota",
+            "type": "integer"
+          },
+          "requests_per_minute": {
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Requests Per Minute",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "monthly_quota",
+          "daily_limit",
+          "requests_per_minute",
+          "allowed_services"
+        ],
+        "title": "QuotaUpdate",
         "type": "object"
       },
       "RecognitionConsent": {
@@ -2281,6 +2670,152 @@
           "recognition_reference"
         ],
         "title": "Reference",
+        "type": "object"
+      },
+      "Registration": {
+        "additionalProperties": false,
+        "properties": {
+          "accept_terms": {
+            "title": "Accept Terms",
+            "type": "boolean"
+          },
+          "business_address": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Business Address",
+            "type": "string"
+          },
+          "business_type": {
+            "enum": [
+              "BANK",
+              "FINTECH",
+              "PAYMENT_PROVIDER",
+              "MICROFINANCE",
+              "INSURANCE",
+              "TELECOM",
+              "ECOMMERCE",
+              "GOVERNMENT",
+              "HR_PAYROLL",
+              "EDUCATION",
+              "SOFTWARE_DEVELOPER",
+              "OTHER"
+            ],
+            "title": "Business Type",
+            "type": "string"
+          },
+          "company_email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Company Email",
+            "type": "string"
+          },
+          "company_name": {
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Company Name",
+            "type": "string"
+          },
+          "contact_name": {
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Contact Name",
+            "type": "string"
+          },
+          "contact_phone": {
+            "maxLength": 32,
+            "minLength": 6,
+            "pattern": "^\\+?[0-9 ()-]{6,32}$",
+            "title": "Contact Phone",
+            "type": "string"
+          },
+          "country": {
+            "title": "Country",
+            "type": "string"
+          },
+          "estimated_monthly_volume": {
+            "maximum": 100000000.0,
+            "minimum": 0.0,
+            "title": "Estimated Monthly Volume",
+            "type": "integer"
+          },
+          "owner_email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Owner Email",
+            "type": "string"
+          },
+          "owner_name": {
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Owner Name",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          },
+          "registration_number": {
+            "maxLength": 80,
+            "minLength": 2,
+            "pattern": "^[A-Za-z0-9./ -]+$",
+            "title": "Registration Number",
+            "type": "string"
+          },
+          "requested_services": {
+            "items": {
+              "enum": [
+                "OCR",
+                "MRZ",
+                "NFC",
+                "FACE_MATCH",
+                "LIVENESS"
+              ],
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Requested Services",
+            "type": "array"
+          },
+          "use_case": {
+            "maxLength": 2000,
+            "minLength": 20,
+            "title": "Use Case",
+            "type": "string"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          }
+        },
+        "required": [
+          "company_name",
+          "registration_number",
+          "country",
+          "business_type",
+          "company_email",
+          "contact_name",
+          "contact_phone",
+          "business_address",
+          "use_case",
+          "estimated_monthly_volume",
+          "requested_services",
+          "accept_terms",
+          "owner_name",
+          "owner_email",
+          "password"
+        ],
+        "title": "Registration",
         "type": "object"
       },
       "ResultDecision": {
@@ -2605,6 +3140,86 @@
         "title": "RiskDecision",
         "type": "string"
       },
+      "SecretRotate": {
+        "properties": {
+          "overlap_hours": {
+            "default": 24,
+            "maximum": 168.0,
+            "minimum": 0.0,
+            "title": "Overlap Hours",
+            "type": "integer"
+          }
+        },
+        "title": "SecretRotate",
+        "type": "object"
+      },
+      "SecuritySettings": {
+        "additionalProperties": false,
+        "properties": {
+          "ip_allowlist": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Ip Allowlist",
+            "type": "array"
+          },
+          "require_two_factor": {
+            "default": false,
+            "title": "Require Two Factor",
+            "type": "boolean"
+          },
+          "session_hours": {
+            "default": 12,
+            "maximum": 72.0,
+            "minimum": 1.0,
+            "title": "Session Hours",
+            "type": "integer"
+          }
+        },
+        "title": "SecuritySettings",
+        "type": "object"
+      },
+      "SelfieComparisonReceipt": {
+        "description": "Confirms a comparison was recorded; the score and result are never sent to the capturing device.",
+        "properties": {
+          "calibrated": {
+            "title": "Calibrated",
+            "type": "boolean"
+          },
+          "metric": {
+            "const": "COSINE_SIMILARITY",
+            "title": "Metric",
+            "type": "string"
+          },
+          "model_name": {
+            "title": "Model Name",
+            "type": "string"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "string"
+          },
+          "policy_version": {
+            "title": "Policy Version",
+            "type": "string"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recorded",
+          "metric",
+          "policy_version",
+          "model_name",
+          "model_version",
+          "calibrated"
+        ],
+        "title": "SelfieComparisonReceipt",
+        "type": "object"
+      },
       "SelfieResponse": {
         "properties": {
           "attempts_remaining": {
@@ -2622,7 +3237,7 @@
           "comparison": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/FaceComparisonSummary"
+                "$ref": "#/components/schemas/SelfieComparisonReceipt"
               },
               {
                 "type": "null"
@@ -2800,6 +3415,14 @@
       },
       "SessionResult": {
         "properties": {
+          "check_results": {
+            "description": "Every check with PASS / FAIL / REVIEW / NOT_SUPPORTED / NOT_APPLICABLE / NOT_RUN / ERROR. NOT_RUN is never PASS.",
+            "items": {
+              "$ref": "#/components/schemas/CheckResultItem"
+            },
+            "title": "Check Results",
+            "type": "array"
+          },
           "checks": {
             "additionalProperties": {
               "type": "string"
@@ -2828,6 +3451,29 @@
               }
             ]
           },
+          "end_user_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plain message safe to show the person; never accuses them of fraud.",
+            "title": "End User Message"
+          },
+          "end_user_message_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End User Message Code"
+          },
           "erased_at": {
             "anyOf": [
               {
@@ -2850,6 +3496,20 @@
                 "type": "null"
               }
             ]
+          },
+          "final_result": {
+            "default": "IN_PROGRESS",
+            "description": "TECHNICAL_ERROR is a system failure, never an identity decision; the session stays retryable.",
+            "enum": [
+              "VERIFIED",
+              "MANUAL_REVIEW",
+              "REJECTED",
+              "EXPIRED",
+              "TECHNICAL_ERROR",
+              "IN_PROGRESS"
+            ],
+            "title": "Final Result",
+            "type": "string"
           },
           "fraud_signals": {
             "description": "Signals from the fraud engine (Phase 12). Evidence, not a verdict.",
@@ -2895,6 +3555,28 @@
               }
             ]
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "PASS",
+                  "REVIEW",
+                  "FAIL"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Identity decision; None while undecided, expired or after a technical error.",
+            "title": "Outcome"
+          },
+          "retry_allowed": {
+            "default": false,
+            "title": "Retry Allowed",
+            "type": "boolean"
+          },
           "review": {
             "anyOf": [
               {
@@ -2928,6 +3610,50 @@
           "status"
         ],
         "title": "SessionResult",
+        "type": "object"
+      },
+      "SessionRun": {
+        "additionalProperties": false,
+        "properties": {
+          "applicant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applicant Id"
+          },
+          "country": {
+            "maxLength": 2,
+            "minLength": 2,
+            "title": "Country",
+            "type": "string"
+          },
+          "document_type": {
+            "$ref": "#/components/schemas/DocumentType"
+          },
+          "kind": {
+            "enum": [
+              "OCR",
+              "MRZ",
+              "FACE_MATCH",
+              "LIVENESS",
+              "FULL"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "document_type",
+          "country"
+        ],
+        "title": "SessionRun",
         "type": "object"
       },
       "SessionStatus": {
@@ -2966,6 +3692,130 @@
           "outcome"
         ],
         "title": "Simulation",
+        "type": "object"
+      },
+      "TestApplicant": {
+        "additionalProperties": false,
+        "properties": {
+          "date_of_birth": {
+            "format": "date",
+            "title": "Date Of Birth",
+            "type": "string"
+          },
+          "document_number": {
+            "maxLength": 40,
+            "minLength": 3,
+            "pattern": "^[A-Za-z0-9<-]+$",
+            "title": "Document Number",
+            "type": "string"
+          },
+          "document_type": {
+            "enum": [
+              "PASSPORT",
+              "NATIONAL_ID",
+              "DRIVING_LICENCE",
+              "RESIDENCE_PERMIT"
+            ],
+            "title": "Document Type",
+            "type": "string"
+          },
+          "expiry_date": {
+            "format": "date",
+            "title": "Expiry Date",
+            "type": "string"
+          },
+          "full_name": {
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Full Name",
+            "type": "string"
+          },
+          "gender": {
+            "anyOf": [
+              {
+                "enum": [
+                  "M",
+                  "F",
+                  "X"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gender"
+          },
+          "nationality": {
+            "description": "ISO 3166 alpha-3, or UTO (ICAO specimen state)",
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Nationality",
+            "type": "string"
+          },
+          "synthetic_data_confirmed": {
+            "const": true,
+            "description": "Confirms the data is synthetic, or explicitly authorised for testing; never real customer data.",
+            "title": "Synthetic Data Confirmed",
+            "type": "boolean"
+          },
+          "test_email": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Email"
+          },
+          "test_phone": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "pattern": "^\\+?[0-9 ()-]{6,32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Phone"
+          }
+        },
+        "required": [
+          "full_name",
+          "date_of_birth",
+          "nationality",
+          "document_type",
+          "document_number",
+          "expiry_date",
+          "synthetic_data_confirmed"
+        ],
+        "title": "TestApplicant",
+        "type": "object"
+      },
+      "TwoFactorDisable": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "password": {
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "password"
+        ],
+        "title": "TwoFactorDisable",
         "type": "object"
       },
       "ValidationError": {
@@ -3266,6 +4116,123 @@
         "title": "VerifyResponse",
         "type": "object"
       },
+      "WebhookCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "environment": {
+            "enum": [
+              "SANDBOX",
+              "PRODUCTION"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "event_types": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Event Types",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 2048,
+            "minLength": 8,
+            "pattern": "^https?://",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "name",
+          "url",
+          "event_types"
+        ],
+        "title": "WebhookCreate",
+        "type": "object"
+      },
+      "WebhookUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "event_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Types"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 8,
+                "pattern": "^https?://",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "title": "WebhookUpdate",
+        "type": "object"
+      },
       "Workflow": {
         "additionalProperties": false,
         "properties": {
@@ -3338,6 +4305,2775 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/admin/applications": {
+      "get": {
+        "operationId": "applications_api_admin_applications_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "PENDING",
+                    "APPROVED",
+                    "REJECTED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Applications",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/applications/{application_id}/approve": {
+      "post": {
+        "description": "Approve: the partner becomes ACTIVE and gets an isolated sandbox environment with default quotas.",
+        "operationId": "approve_api_admin_applications__application_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/applications/{application_id}/reject": {
+      "post": {
+        "operationId": "reject_api_admin_applications__application_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/auth/2fa/enable": {
+      "post": {
+        "operationId": "two_factor_enable_api_admin_auth_2fa_enable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Two Factor Enable",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/auth/2fa/setup": {
+      "post": {
+        "operationId": "two_factor_setup_api_admin_auth_2fa_setup_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Two Factor Setup",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/auth/login": {
+      "post": {
+        "operationId": "login_api_admin_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/auth/logout": {
+      "post": {
+        "operationId": "logout_api_admin_auth_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/auth/me": {
+      "get": {
+        "operationId": "me_api_admin_auth_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Me",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/auth/mfa": {
+      "post": {
+        "operationId": "verify_mfa_api_admin_auth_mfa_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Mfa",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/notifications": {
+      "get": {
+        "operationId": "notifications_api_admin_notifications_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "unread",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unread",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Notifications",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/notifications/{notification_id}/read": {
+      "post": {
+        "operationId": "mark_read_api_admin_notifications__notification_id__read_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "notification_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Notification Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Read",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/partners": {
+      "get": {
+        "operationId": "partners_api_admin_partners_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "PENDING",
+                    "ACTIVE",
+                    "REJECTED",
+                    "SUSPENDED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Partners",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/partners/{partner_id}": {
+      "get": {
+        "operationId": "partner_detail_api_admin_partners__partner_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Partner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Partner Detail",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/partners/{partner_id}/quotas": {
+      "get": {
+        "operationId": "partner_quotas_api_admin_partners__partner_id__quotas_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Partner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Partner Quotas",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/partners/{partner_id}/quotas/{environment}": {
+      "put": {
+        "description": "Change one environment's quota. Applies from the next API call and is recorded in the partner's audit log.",
+        "operationId": "set_partner_quota_api_admin_partners__partner_id__quotas__environment__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "enum": [
+                "SANDBOX",
+                "PRODUCTION"
+              ],
+              "title": "Environment",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotaUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Partner Quota",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/partners/{partner_id}/reactivate": {
+      "post": {
+        "operationId": "reactivate_api_admin_partners__partner_id__reactivate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Partner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reactivate",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/admin/partners/{partner_id}/suspend": {
+      "post": {
+        "description": "Suspends every environment tenant: the partner's API keys and portal sessions stop working.",
+        "operationId": "suspend_api_admin_partners__partner_id__suspend_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Partner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suspend",
+        "tags": [
+          "partner administration"
+        ]
+      }
+    },
+    "/api/partner/activity": {
+      "get": {
+        "operationId": "activity_api_partner_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "default": "SANDBOX",
+              "enum": [
+                "SANDBOX",
+                "PRODUCTION"
+              ],
+              "title": "Environment",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activity",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/api-keys": {
+      "get": {
+        "operationId": "list_api_keys_api_partner_api_keys_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "default": "SANDBOX",
+              "enum": [
+                "SANDBOX",
+                "PRODUCTION"
+              ],
+              "title": "Environment",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Api Keys",
+        "tags": [
+          "partner portal"
+        ]
+      },
+      "post": {
+        "operationId": "create_api_key_api_partner_api_keys_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Api Key",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/api-keys/scopes": {
+      "get": {
+        "operationId": "api_key_scopes_api_partner_api_keys_scopes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Api Key Scopes",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/api-keys/{key_id}": {
+      "delete": {
+        "operationId": "revoke_api_key_api_partner_api_keys__key_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Api Key",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/api-keys/{key_id}/rotate": {
+      "post": {
+        "operationId": "rotate_api_key_api_partner_api_keys__key_id__rotate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyRotate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rotate Api Key",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/application": {
+      "get": {
+        "description": "The registration application and its review status.",
+        "operationId": "application_status_api_partner_application_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Application Status",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/auth/login": {
+      "post": {
+        "operationId": "login_api_partner_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/auth/logout": {
+      "post": {
+        "operationId": "logout_api_partner_auth_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/auth/me": {
+      "get": {
+        "operationId": "me_api_partner_auth_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Me",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/auth/mfa": {
+      "post": {
+        "operationId": "verify_mfa_api_partner_auth_mfa_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Mfa",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/catalog": {
+      "get": {
+        "description": "Static choices for the registration and team forms.",
+        "operationId": "catalog_api_partner_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Catalog",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/dashboard": {
+      "get": {
+        "operationId": "dashboard_api_partner_dashboard_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "default": "SANDBOX",
+              "enum": [
+                "SANDBOX",
+                "PRODUCTION"
+              ],
+              "title": "Environment",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dashboard",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/documentation": {
+      "get": {
+        "description": "Developer documentation for the endpoints this deployment serves to partner keys.",
+        "operationId": "documentation_api_partner_documentation_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Documentation",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/environments": {
+      "get": {
+        "operationId": "list_environments_api_partner_environments_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Environments",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/logs": {
+      "get": {
+        "operationId": "logs_api_partner_logs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "default": "SANDBOX",
+              "enum": [
+                "SANDBOX",
+                "PRODUCTION"
+              ],
+              "title": "Environment",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(success|error|2xx|3xx|4xx|5xx)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "method",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "PATCH",
+                    "DELETE"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Method"
+            }
+          },
+          {
+            "in": "query",
+            "name": "endpoint",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 160,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Endpoint"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Request Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Logs",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/logs/{log_id}": {
+      "get": {
+        "operationId": "log_detail_api_partner_logs__log_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "log_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Log Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Log Detail",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/playground/applicants": {
+      "get": {
+        "operationId": "list_applicants_api_partner_playground_applicants_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Applicants",
+        "tags": [
+          "partner portal"
+        ]
+      },
+      "post": {
+        "operationId": "create_applicant_api_partner_playground_applicants_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestApplicant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Applicant",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/playground/applicants/synthetic": {
+      "get": {
+        "description": "A random fictional applicant (ICAO specimen state UTO) to pre-fill the form; nothing is saved.",
+        "operationId": "synthetic_applicant_api_partner_playground_applicants_synthetic_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Synthetic Applicant",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/playground/applicants/{applicant_id}": {
+      "delete": {
+        "operationId": "delete_applicant_api_partner_playground_applicants__applicant_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "applicant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Applicant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Applicant",
+        "tags": [
+          "partner portal"
+        ]
+      },
+      "put": {
+        "operationId": "update_applicant_api_partner_playground_applicants__applicant_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "applicant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Applicant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestApplicant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Applicant",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/playground/catalog": {
+      "get": {
+        "operationId": "catalog_api_partner_playground_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Catalog",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/playground/nfc-simulations": {
+      "post": {
+        "description": "SIMULATED: verifies a synthetic chip signed by a fictional test PKI with the real chip verifier.",
+        "operationId": "simulate_nfc_api_partner_playground_nfc_simulations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NfcSimulation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Simulate Nfc",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/playground/runs": {
+      "get": {
+        "operationId": "list_runs_api_partner_playground_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "OCR",
+                    "MRZ",
+                    "FACE_MATCH",
+                    "LIVENESS",
+                    "FULL",
+                    "NFC"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Runs",
+        "tags": [
+          "partner portal"
+        ]
+      },
+      "post": {
+        "description": "Start a real sandbox session; capture it with the returned client token in the hosted capture flow.",
+        "operationId": "start_run_api_partner_playground_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionRun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Run",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/playground/runs/{run_id}": {
+      "get": {
+        "operationId": "read_run_api_partner_playground_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Run",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/playground/runs/{run_id}/capture-token": {
+      "post": {
+        "operationId": "capture_token_api_partner_playground_runs__run_id__capture_token_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Capture Token",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/profile": {
+      "get": {
+        "operationId": "profile_api_partner_profile_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Profile",
+        "tags": [
+          "partner portal"
+        ]
+      },
+      "patch": {
+        "operationId": "update_profile_api_partner_profile_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Profile",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/register": {
+      "post": {
+        "description": "Company registration. Creates a PENDING application, the owner account and a superadmin notification.",
+        "operationId": "register_api_partner_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Registration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/settings": {
+      "get": {
+        "operationId": "settings_view_api_partner_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Settings View",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/settings/2fa/disable": {
+      "post": {
+        "operationId": "two_factor_disable_api_partner_settings_2fa_disable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorDisable"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Two Factor Disable",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/settings/2fa/enable": {
+      "post": {
+        "operationId": "two_factor_enable_api_partner_settings_2fa_enable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Two Factor Enable",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/settings/2fa/setup": {
+      "post": {
+        "description": "Start TOTP enrollment. The secret is shown once; confirm with /settings/2fa/enable.",
+        "operationId": "two_factor_setup_api_partner_settings_2fa_setup_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Two Factor Setup",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/settings/notifications": {
+      "put": {
+        "operationId": "update_notifications_api_partner_settings_notifications_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationPreferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Notifications",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/settings/password": {
+      "post": {
+        "operationId": "change_password_api_partner_settings_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Password",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/settings/security": {
+      "put": {
+        "description": "Company-wide security: require 2FA for members, the default IP allow-list for new keys, session length.",
+        "operationId": "update_security_api_partner_settings_security_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecuritySettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Security",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/usage": {
+      "get": {
+        "operationId": "usage_api_partner_usage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "default": "SANDBOX",
+              "enum": [
+                "SANDBOX",
+                "PRODUCTION"
+              ],
+              "title": "Environment",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Usage",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/webhooks": {
+      "get": {
+        "operationId": "list_webhooks_api_partner_webhooks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "default": "SANDBOX",
+              "enum": [
+                "SANDBOX",
+                "PRODUCTION"
+              ],
+              "title": "Environment",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Webhooks",
+        "tags": [
+          "partner portal"
+        ]
+      },
+      "post": {
+        "operationId": "create_webhook_api_partner_webhooks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Webhook",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/webhooks/events": {
+      "get": {
+        "operationId": "event_catalog_api_partner_webhooks_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Event Catalog",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/webhooks/{webhook_id}": {
+      "delete": {
+        "operationId": "delete_webhook_api_partner_webhooks__webhook_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Webhook",
+        "tags": [
+          "partner portal"
+        ]
+      },
+      "patch": {
+        "operationId": "update_webhook_api_partner_webhooks__webhook_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Webhook",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/webhooks/{webhook_id}/deliveries": {
+      "get": {
+        "operationId": "deliveries_api_partner_webhooks__webhook_id__deliveries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "PENDING",
+                    "DELIVERED",
+                    "ABANDONED"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deliveries",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/webhooks/{webhook_id}/deliveries/{delivery_id}/attempts": {
+      "get": {
+        "operationId": "attempts_api_partner_webhooks__webhook_id__deliveries__delivery_id__attempts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "delivery_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Delivery Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Attempts",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/webhooks/{webhook_id}/deliveries/{delivery_id}/retry": {
+      "post": {
+        "operationId": "retry_api_partner_webhooks__webhook_id__deliveries__delivery_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "delivery_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Delivery Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/webhooks/{webhook_id}/rotate-secret": {
+      "post": {
+        "operationId": "rotate_secret_api_partner_webhooks__webhook_id__rotate_secret_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretRotate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rotate Secret",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/api/partner/webhooks/{webhook_id}/test": {
+      "post": {
+        "operationId": "send_test_api_partner_webhooks__webhook_id__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Test",
+        "tags": [
+          "partner portal"
+        ]
+      }
+    },
+    "/health/dependencies": {
+      "get": {
+        "description": "Every dependency with UP / DOWN / NOT_CONFIGURED / NOT_IMPLEMENTED; no versions, paths or secrets.",
+        "operationId": "dependencies_health_dependencies_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [],
+        "summary": "Dependencies",
+        "tags": [
+          "health"
+        ]
+      }
+    },
     "/health/face-recognition": {
       "get": {
         "operationId": "face_recognition_ready_health_face_recognition_get",
@@ -9346,6 +13082,84 @@
           }
         ],
         "summary": "All Sessions",
+        "tags": [
+          "review"
+        ]
+      },
+      "post": {
+        "description": "Create a session and its device token, so staff can send a verification link without an API key.\n\nNeeds CREATE_SESSION. The session records this reviewer as its creator (audited), and that reviewer\ncannot decide it: another reviewer must.",
+        "operationId": "create_link_v1_review_sessions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "Organization": [],
+            "ReviewerToken": []
+          }
+        ],
+        "summary": "Create Link",
         "tags": [
           "review"
         ]
