@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from kyc.api.dependencies import Database
 from kyc.core.config import Settings
+from kyc.core.hardening import production_warnings
 from kyc.core.crypto import FieldCipher
 from kyc.core.hardening import database_uses_api_role, database_uses_tls
 from kyc.core.observability import JSONFormatter, RedactingFilter, SECURITY_LOGGER, TextFormatter, configure_logging, redact
@@ -74,10 +75,22 @@ class ProductionGateTests(unittest.TestCase):
         for expected in ("DEVELOPMENT_API_KEY", "sslmode", "CAPTURE_ENCRYPTION_KEYS", "PII_ENCRYPTION_KEYS",
                          "BIOMETRIC_ENCRYPTION_KEYS", "WEBHOOK_SECRET_KEYS", "PII_HMAC_KEY", "WEBHOOK_ALLOW_PRIVATE_TARGETS",
                          "ALLOWED_HOSTS", "REQUIRE_DOCUMENT_CONSENT", "ENABLE_CAPTURE_CLIENT",
-                         "FACE_MATCH_CALIBRATION_FILE", "LIVENESS_VALIDATION_FILE", "NFC_CSCA_TRUST_STORE"):
+                         ):
             self.assertIn(expected, message)
+        for absent in ("FACE_MATCH_CALIBRATION_FILE", "LIVENESS_VALIDATION_FILE", "NFC_CSCA_TRUST_STORE"):
+            self.assertNotIn(absent, message, "Missing biometric evidence fails safe to REVIEW; it does not stop startup")
         self.assertNotIn(password, message)
         self.assertNotIn(TEST_KEY, message)
+
+    def test_uncalibrated_production_starts_with_biometrics_in_review_and_nfc_off(self):
+        settings = production(face_match_calibration_file=None, liveness_validation_file=None, nfc_enabled=None)
+        self.assertEqual((settings.face_match_calibrated, settings.liveness_calibrated, settings.nfc_enabled), (False, False, False))
+        warnings = " ".join(production_warnings(settings))
+        for expected in ("FACE_MATCH_CALIBRATION_FILE", "LIVENESS_VALIDATION_FILE", "NFC_CSCA_TRUST_STORE"):
+            self.assertIn(expected, warnings)
+        with self.assertRaises(ValidationError) as raised:
+            production(nfc_enabled=True)
+        self.assertIn("NFC_CSCA_TRUST_STORE", str(raised.exception))
 
     def test_single_controls_are_enforced(self):
         for overrides in ({"allowed_hosts": "*"}, {"allowed_hosts": "kyc.example.com,*"}, {"require_document_consent": False},
