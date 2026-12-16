@@ -200,7 +200,7 @@ def summarize(kind: str, result, terminal: bool) -> tuple[str | None, dict]:
                "mrz": None if mrz is None else {"format": mrz.format, "mrz_valid": mrz.mrz_valid,
                                                 "check_digits_valid": all(item.valid for item in mrz.check_digit_results.values()),
                                                 "field_consistency": dict(mrz.field_consistency)},
-               "face_match": None if face is None else {"score": round(face.score, 4), "result": face.result.value,
+               "face_match": None if face is None else {"score": None if face.score is None else round(face.score, 4), "result": face.result.value,
                                                         "policy_version": face.policy_version, "model": face.model_name,
                                                         "calibrated": face.calibrated},
                "liveness": checks.get("liveness"),
