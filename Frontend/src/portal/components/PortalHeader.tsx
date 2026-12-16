@@ -57,11 +57,12 @@ function EnvironmentSelector() {
 interface SearchItem { label: string; to: string; group: string; icon: LucideIcon; keywords?: string }
 
 const SETTINGS_ITEMS: SearchItem[] = [
-  { label: "Company profile and logo", to: "/partner/settings#settings-profile", group: "Account", icon: Building2, keywords: "logo company name address website phone" },
-  { label: "Change password", to: "/partner/settings#settings-password", group: "Account", icon: Settings, keywords: "password security" },
-  { label: "Two-factor authentication", to: "/partner/settings#settings-2fa", group: "Account", icon: Settings, keywords: "2fa mfa totp authenticator" },
-  { label: "API & account security", to: "/partner/settings#settings-security", group: "Account", icon: Settings, keywords: "ip allowlist session" },
-  { label: "Notification preferences", to: "/partner/settings#settings-notifications", group: "Account", icon: Settings, keywords: "email alerts" },
+  { label: "Company profile", to: "/partner/settings/profile", group: "Account", icon: Building2, keywords: "company name address website phone contact" },
+  { label: "Company logo", to: "/partner/settings/logo", group: "Account", icon: Building2, keywords: "logo image brand" },
+  { label: "Change password", to: "/partner/settings/password", group: "Account", icon: Settings, keywords: "password security" },
+  { label: "Two-factor authentication", to: "/partner/settings/two-factor", group: "Account", icon: Settings, keywords: "2fa mfa totp authenticator" },
+  { label: "API & account security", to: "/partner/settings/security", group: "Account", icon: Settings, keywords: "ip allowlist session" },
+  { label: "Notification preferences", to: "/partner/settings/notifications", group: "Account", icon: Settings, keywords: "email alerts" },
 ];
 const RECENT_KEY = "kyc-portal-recent-search";
 const GROUPS = ["Overview", "Developers", "Account"];
@@ -209,9 +210,9 @@ function AccountPanel() {
               <div className="p-account-email">{me.user.email}</div>
               <span className="p-account-role">{me.user.role_name}</span>
               {error && <div className="p-account-error" role="alert">{error}</div>}
-              <button className="p-account-manage" onClick={() => go("/partner/settings#settings-profile")}>Manage company profile</button>
+              <button className="p-account-manage" onClick={() => go("/partner/settings/profile")}>Manage company profile</button>
             </div>
-            <button className="p-account-row" onClick={() => go("/partner/settings#settings-profile")}>
+            <button className="p-account-row" onClick={() => go("/partner/settings/profile")}>
               <CompanyAvatar partner={me.partner} size={32} />
               <span><strong>{me.partner.company_name}</strong><small>{me.partner.website || me.partner.company_email}</small></span>
             </button>
