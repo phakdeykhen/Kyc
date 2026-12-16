@@ -61,6 +61,8 @@ def partner_view(partner: Partner) -> dict:
             "company_email": partner.company_email, "contact_name": partner.contact_name,
             "contact_phone": partner.contact_phone, "business_address": partner.business_address,
             "status": partner.status, "production_status": partner.production_status, "plan": partner.plan,
+            "logo_url": (f"/api/partner/profile/logo?v={int(aware(partner.logo_updated_at).timestamp())}"
+                         if partner.logo_updated_at else None),
             "created_at": aware(partner.created_at)}
 
 

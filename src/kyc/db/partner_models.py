@@ -42,6 +42,9 @@ class Partner(Record, Base):
     production_status: Mapped[str] = mapped_column(sa.String(16), default="NOT_REQUESTED", server_default="NOT_REQUESTED")
     plan: Mapped[str] = mapped_column(sa.String(24), default="FREE_SANDBOX", server_default="FREE_SANDBOX")
     security_settings: Mapped[dict] = mapped_column(JSON_VALUE, default=dict)
+    # Company logo, re-encoded server-side to a small PNG. Deferred: loaded only when served.
+    logo_png: Mapped[bytes | None] = mapped_column(sa.LargeBinary, deferred=True)
+    logo_updated_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), default=now, onupdate=now)
     __table_args__ = (
         sa.CheckConstraint("status IN ('PENDING', 'ACTIVE', 'REJECTED', 'SUSPENDED')", name="partner_status"),

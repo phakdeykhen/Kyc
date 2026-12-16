@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
-import { Bell, Building2, ChevronRight, KeyRound, ShieldCheck, ShieldEllipsis, type LucideIcon } from "lucide-react";
-import { get, patch, post, put } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
+import { Bell, Building2, ChevronRight, ImageUp, KeyRound, ShieldCheck, ShieldEllipsis, Trash2, type LucideIcon } from "lucide-react";
+import { CompanyAvatar } from "../components/PortalHeader";
+import { del, get, patch, portalFetch, post, put } from "../api";
 import { usePortal } from "../usePortal";
 import { useAsync } from "../useAsync";
 import type { Partner } from "../types";
@@ -34,14 +36,56 @@ function useSaver() {
   return { busy, error, done, run };
 }
 
+function LogoField({ partner, editable, onChange }: { partner: Partner; editable: boolean; onChange: (next: Partner) => void }) {
+  const file = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [over, setOver] = useState(false);
+  const send = async (picked: File | undefined) => {
+    if (!picked) return;
+    if (picked.size > 2 * 1024 * 1024) { setError("The logo must be 2 MB or smaller."); return; }
+    setBusy(true); setError("");
+    try {
+      const form = new FormData();
+      form.append("file", picked);
+      onChange(await portalFetch<Partner>("/api/partner/profile/logo", { method: "PUT", form }));
+    } catch (caught) { setError((caught as Error).message); } finally { setBusy(false); if (file.current) file.current.value = ""; }
+  };
+  const remove = async () => {
+    setBusy(true); setError("");
+    try { onChange(await del<Partner>("/api/partner/profile/logo")); } catch (caught) { setError((caught as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className={`p-logo-field ${over ? "over" : ""}`}
+      onDragOver={(event) => { if (editable) { event.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)}
+      onDrop={(event) => { event.preventDefault(); setOver(false); if (editable) send(event.dataTransfer.files[0]); }}>
+      <CompanyAvatar partner={partner} size={88} square />
+      <div className="p-logo-field-text">
+        <div className="p-label">Company logo</div>
+        <p className="p-hint">PNG, JPEG, WebP or GIF up to 2 MB. Shown in the portal header and menu; resized to 256 px.</p>
+        {error && <p className="p-small" style={{ color: "var(--p-danger)" }} role="alert">{error}</p>}
+        {editable && (
+          <div className="p-row" style={{ marginTop: 8 }}>
+            <button className="p-btn pill" disabled={busy} onClick={() => file.current?.click()}>{busy ? <Spinner /> : <ImageUp size={15} />}{partner.logo_url ? "Change logo" : "Upload logo"}</button>
+            {partner.logo_url && <button className="p-btn pill ghost" disabled={busy} onClick={remove}><Trash2 size={15} />Remove</button>}
+          </div>
+        )}
+        <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(event) => send(event.target.files?.[0])} />
+      </div>
+    </div>
+  );
+}
+
 function ProfileCard() {
   const { can, refresh } = usePortal();
-  const { data, error, loading } = useAsync((signal) => get<Partner>("/api/partner/profile", undefined, signal), []);
+  const { data, error, loading, setData } = useAsync((signal) => get<Partner>("/api/partner/profile", undefined, signal), []);
   const [form, setForm] = useState({ company_name: "", website: "", contact_name: "", contact_phone: "", business_address: "" });
   const save = useSaver();
   useEffect(() => {
     if (data) setForm({ company_name: data.company_name, website: data.website ?? "", contact_name: data.contact_name, contact_phone: data.contact_phone, business_address: data.business_address });
-  }, [data]);
+    // Only on load: a logo change replaces data and must not discard unsaved field edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.id]);
   const editable = can("settings:manage");
   return (
     <div className="p-card">
@@ -49,13 +93,22 @@ function ProfileCard() {
       <div className="p-card-pad p-stack">
         <ErrorAlert error={error || save.error} />
         {save.done && <Alert tone="success">{save.done}</Alert>}
-        {loading ? <Loading /> : (
+        {loading ? <Loading /> : data && (
+          <>
+          <LogoField partner={data} editable={editable} onChange={async (next) => { setData(next); await refresh(); }} />
+          <dl className="p-facts">
+            <div><dt>Registration number</dt><dd>{data.registration_number}</dd></div>
+            <div><dt>Country</dt><dd>{data.country}</dd></div>
+            <div><dt>Company email</dt><dd>{data.company_email}</dd></div>
+            <div><dt>Plan</dt><dd>{data.plan.replace(/_/g, " ").toLowerCase()}</dd></div>
+          </dl>
           <div className="p-form-grid">
             {([["company_name", "Company name"], ["website", "Website"], ["contact_name", "Contact person"], ["contact_phone", "Contact phone"]] as const).map(([key, label]) => (
               <Field key={key} label={label}><input className="p-input" disabled={!editable} value={form[key]} onChange={(event) => setForm({ ...form, [key]: event.target.value })} /></Field>
             ))}
             <Field label="Business address" full><textarea className="p-textarea" disabled={!editable} value={form.business_address} onChange={(event) => setForm({ ...form, business_address: event.target.value })} /></Field>
           </div>
+          </>
         )}
         {editable && <div><button className="p-btn primary" disabled={save.busy} onClick={() => save.run(async () => { await patch("/api/partner/profile", { ...form, website: form.website || null }); await refresh(); }, "Profile saved.")}>{save.busy && <Spinner />}Save profile</button></div>}
       </div>
@@ -195,7 +248,13 @@ function SettingsOverview({ data }: { data: SettingsView }) {
 
 export default function SettingsPage() {
   const { refresh } = usePortal();
+  const { hash } = useLocation();
   const { data, error, loading, reload } = useAsync((signal) => get<SettingsView>("/api/partner/settings", undefined, signal), []);
+  const ready = !!data;
+  useEffect(() => {
+    // Links such as /partner/settings#settings-profile (header search, account panel) land on their section.
+    if (ready && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [ready, hash]);
   const changed = async () => { await reload(); await refresh(); };
   return (
     <>
