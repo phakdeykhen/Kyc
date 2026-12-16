@@ -40,6 +40,16 @@
       "scenario": "khmer",
       "result": "PASS",
       "requests": 4
+    },
+    {
+      "scenario": "console_link",
+      "result": "PASS",
+      "requests": 4
+    },
+    {
+      "scenario": "incomplete_link",
+      "result": "PASS",
+      "requests": 0
     }
   ]
 }

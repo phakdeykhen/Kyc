@@ -21,7 +21,7 @@ async function main() {
   const browser = await chromium.launch({ headless: true, args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
   const evidence = [];
   try {
-    for (const scenario of ["document", "selfie", "verified", "review", "technical_error", "expired_token", "camera_denied", "khmer"]) {
+    for (const scenario of ["document", "selfie", "verified", "review", "technical_error", "expired_token", "camera_denied", "khmer", "console_link", "incomplete_link"]) {
       const context = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["camera"] });
       const page = await context.newPage();
       const errors = [], paths = [];
@@ -46,12 +46,18 @@ async function main() {
             ? "TECHNICAL_ERROR" : scenario === "selfie" ? "SELFIE_REQUIRED" : "CREATED", expires_at: new Date(Date.now() + 600000).toISOString() });
         throw new Error("Unexpected hosted request: " + path);
       });
-      await page.goto(`${base}/verify/${id}#token=${token}&organization=${org}`);
+      // Console and partner-portal links name the organization `org`; partner apps use `organization`.
+      const fragment = scenario === "incomplete_link" ? `token=${token}`
+        : scenario === "console_link" ? `org=${org}&token=${token}` : `token=${token}&organization=${org}`;
+      await page.goto(`${base}/verify/${id}#${fragment}`);
       if (scenario === "expired_token") await page.getByText("This link has expired.", { exact: false }).waitFor();
-      else {
+      else if (scenario === "incomplete_link") {
+        await page.getByText("This link is incomplete.", { exact: false }).waitFor();
+        assert.deepEqual(paths, [], "A link without its organization must not call the API");
+      } else {
         await page.getByText("Synthetic School", { exact: true }).waitFor();
         await page.getByText("SANDBOX · simulation", { exact: true }).waitFor();
-        if (["document", "khmer", "camera_denied"].includes(scenario)) {
+        if (["document", "khmer", "camera_denied", "console_link"].includes(scenario)) {
           await page.locator("#capture").waitFor({ state: "visible" });
           assert.equal(await page.locator("#file").isDisabled(), true);
           await page.locator("#document-consent").check();

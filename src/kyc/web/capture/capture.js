@@ -842,7 +842,8 @@ if (HOSTED) (async function loadHostedSession() {
     const fragment = new URLSearchParams(location.hash.slice(1));
     const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null");
     const token = fragment.get("token") || saved?.token;
-    const organization = fragment.get("organization") || saved?.organization;
+    // Partner apps (POST /v1/verification-sessions) send `organization`; console and portal links send `org`.
+    const organization = fragment.get("organization") || fragment.get("org") || saved?.organization;
     if (!token?.startsWith("kst_") || !organization) {
       // The secure token travels in the link's #fragment and is removed from the address bar once read,
       // so a copied address bar, another tab or device, or a messenger that drops fragments arrives without it.
