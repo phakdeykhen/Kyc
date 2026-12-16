@@ -5,7 +5,7 @@ import { get, post } from "../api";
 import { PortalFrame, ThemeToggle } from "../components/PortalLayout";
 import { Spinner } from "../components/ui";
 import { ADMIN_NAV } from "./adminNav";
-import { KycMark } from "../components/KycMark";
+import { KycBadge, KycMark } from "../components/KycMark";
 
 export interface AdminMe { id: string; email: string; full_name: string; two_factor_enabled: boolean }
 
@@ -38,7 +38,7 @@ export default function AdminLayout() {
     <PortalFrame>
       <div className="p-shell">
         <aside className="p-sidebar" aria-label="Superadmin navigation">
-          <div className="p-sidebar-head"><KycMark size={34} /><span className="p-brand">KYC Platform<small>Superadmin</small></span></div>
+          <div className="p-sidebar-head"><span className="p-brand-mark"><KycBadge height={32} title="KYC" /><KycMark size={34} title="KYC" /></span><span className="p-brand">Platform<small>Superadmin</small></span></div>
           <nav className="p-nav">
             <div className="p-nav-section">Partners</div>
             {ADMIN_NAV.map((item) => (

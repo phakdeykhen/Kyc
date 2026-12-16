@@ -523,3 +523,10 @@
 .portal .p-table td { border-bottom-color: color-mix(in srgb, var(--p-outline) 35%, transparent); }
 .portal .p-table tbody tr:hover td { background: var(--p-accent-soft); }
 .portal .p-kv { font-size: 14px; gap: 12px 16px; }
+
+/* Sidebar brand: full KYC badge, the hexagon alone when the sidebar is collapsed */
+.p-brand-mark { display: inline-flex; align-items: center; flex: none; }
+.p-brand-mark .p-kyc-mark { display: none; }
+.p-sidebar.collapsed .p-brand-mark .p-kyc-badge { display: none; }
+.p-sidebar.collapsed .p-brand-mark .p-kyc-mark { display: block; }
+.p-sidebar-head .p-brand { font-size: 15px; }
