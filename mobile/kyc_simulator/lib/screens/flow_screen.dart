@@ -37,6 +37,9 @@ class _FlowScreenState extends State<FlowScreen> {
   String? _error;
   Timer? _poll;
   int _stepKey = 0;
+  // Sides as the last upload answer reported them (GET /v1/kyc/{id} does not include them).
+  Map<String, String> _sides = {};
+  String? _lastStatus;
 
   @override
   void initState() {
@@ -66,12 +69,15 @@ class _FlowScreenState extends State<FlowScreen> {
     try {
       final session = await _withToken(widget.capture.session);
       if (!mounted) return;
+      final status = session['status'] as String;
+      // After processing asks for new photos, every side is needed again.
+      if (_lastStatus == 'DOCUMENT_PROCESSING' && status == 'DOCUMENT_REQUIRED') _sides = {};
+      _lastStatus = status;
       setState(() {
         _session = session;
         _error = null;
         _stepKey++;
       });
-      final status = session['status'] as String;
       if (_finished.contains(status)) {
         _showResult();
       } else if (status == 'DOCUMENT_PROCESSING') {
@@ -104,8 +110,12 @@ class _FlowScreenState extends State<FlowScreen> {
   String? _nextSide() {
     final capture = _session?['document_capture'] as Map?;
     final required = [for (final side in (capture?['required_sides'] as List? ?? const [])) side as String];
-    final sides = Map<String, dynamic>.from(capture?['sides'] as Map? ?? const {});
-    final order = required.isNotEmpty ? required : (_isPassport(widget.documentType) ? ['DATA_PAGE'] : ['FRONT', 'BACK']);
+    final sides = <String, dynamic>{..._sides, ...Map<String, dynamic>.from(capture?['sides'] as Map? ?? const {})};
+    final order = required.isNotEmpty
+        ? required
+        : _sides.isNotEmpty
+            ? _sides.keys.toList()
+            : (_isPassport(widget.documentType) ? ['DATA_PAGE'] : ['FRONT', 'BACK']);
     for (final side in order) {
       if (sides[side] != 'ACCEPTED') return side;
     }
@@ -138,7 +148,12 @@ class _FlowScreenState extends State<FlowScreen> {
           notice: recapture
               ? ['New photos are needed.', for (final code in (capture?['instructions'] as List? ?? const [])) adviceFor(code as String)]
               : null,
-          upload: (jpeg) => _withToken(() => widget.capture.uploadDocument(side, jpeg)),
+          upload: (jpeg) async {
+            final answer = await _withToken(() => widget.capture.uploadDocument(side, jpeg));
+            final reported = answer['sides'];
+            if (reported is Map) _sides = {for (final entry in reported.entries) '${entry.key}': '${entry.value}'};
+            return answer;
+          },
           onAccepted: _refresh,
         );
       case 'DOCUMENT_PROCESSING':
