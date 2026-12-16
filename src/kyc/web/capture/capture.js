@@ -843,7 +843,12 @@ if (HOSTED) (async function loadHostedSession() {
     const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null");
     const token = fragment.get("token") || saved?.token;
     const organization = fragment.get("organization") || saved?.organization;
-    if (!token?.startsWith("kst_") || !organization) throw new Error("Open the verification link provided by your service.");
+    if (!token?.startsWith("kst_") || !organization) {
+      // The secure token travels in the link's #fragment and is removed from the address bar once read,
+      // so a copied address bar, another tab or device, or a messenger that drops fragments arrives without it.
+      $("hosted-recovery").hidden = true;
+      throw new Error("This link is incomplete. Open the full verification link you were sent again, on this device. An address copied from the browser bar will not work.");
+    }
     state.captureToken = token;
     state.orgId = organization;
     sessionStorage.setItem(storageKey, JSON.stringify({ token, organization }));
@@ -877,6 +882,7 @@ if (HOSTED) (async function loadHostedSession() {
     await followSession();
   } catch (error) {
     stopCamera();
+    $("hosted-notice").textContent = "This verification could not be opened.";
     showError({ status: 0, body: { detail: error.message || "Unable to continue this verification." } });
   }
 })();

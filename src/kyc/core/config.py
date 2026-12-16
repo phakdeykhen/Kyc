@@ -81,8 +81,8 @@ class Settings(BaseSettings):
     liveness_validation_file: Path | None = None
     # Phase 11 ePassport chip. Directory of trusted CSCA certificates (PEM/DER), e.g. from the ICAO PKD.
     nfc_csca_trust_store: Path | None = None
-    # Offer the DOCUMENT_FACE_LIVENESS_NFC level. Production needs a CSCA trust store while it is on.
-    nfc_enabled: bool = True
+    # Offer the DOCUMENT_FACE_LIVENESS_NFC level. Unset: on, except in production without a CSCA trust store.
+    nfc_enabled: bool | None = None
     nfc_challenge_ttl_seconds: int = Field(default=120, ge=30, le=600)
     max_nfc_attempts: int = Field(default=3, ge=1, le=10)
     max_nfc_bytes: int = Field(default=512 * 1024, ge=16 * 1024, le=4 * 1024 * 1024)
@@ -165,6 +165,8 @@ class Settings(BaseSettings):
         if self.log_format is None:
             self.log_format = "json" if production else "text"
         self._apply_calibration_reports()
+        if self.nfc_enabled is None:
+            self.nfc_enabled = not production or self.nfc_csca_trust_store is not None
         if production:
             problems = production_problems(self)
             if problems:

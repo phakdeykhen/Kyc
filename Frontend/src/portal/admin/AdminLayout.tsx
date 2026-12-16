@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Bell, Building2, ClipboardList, LogOut } from "lucide-react";
+import { Bell, Building2, ClipboardList, LogOut, ScanFace } from "lucide-react";
 import { get, post } from "../api";
 import { PortalFrame, ThemeToggle } from "../components/PortalLayout";
 import { Spinner } from "../components/ui";
@@ -8,7 +8,7 @@ import { ADMIN_NAV } from "./adminNav";
 
 export interface AdminMe { id: string; email: string; full_name: string; two_factor_enabled: boolean }
 
-const ICONS: Record<string, React.ReactNode> = { applications: <ClipboardList size={18} strokeWidth={2.25} />, partners: <Building2 size={18} strokeWidth={2.25} />, notifications: <Bell size={18} strokeWidth={2.25} /> };
+const ICONS: Record<string, React.ReactNode> = { applications: <ClipboardList size={18} strokeWidth={2.25} />, partners: <Building2 size={18} strokeWidth={2.25} />, sessions: <ScanFace size={18} strokeWidth={2.25} />, notifications: <Bell size={18} strokeWidth={2.25} /> };
 
 /** Superadmin console shell. Uses its own session cookie; partner sessions never reach it. */
 export default function AdminLayout() {

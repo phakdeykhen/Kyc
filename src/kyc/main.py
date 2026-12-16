@@ -27,7 +27,7 @@ from kyc.biometrics import FaceMatchPolicy, OpenCVFaceEngine
 from kyc.core.admission import AdmissionControl
 from kyc.core.config import Settings, get_settings
 from kyc.core.errors import error_response
-from kyc.core.hardening import allowed_host_list
+from kyc.core.hardening import allowed_host_list, production_warnings
 from kyc.core.metrics import REGISTRY, install as install_metrics
 from kyc.core.health import HealthCache, as_json as health_json, readiness
 from kyc.core.observability import configure_logging, route_label, security_event
@@ -176,6 +176,9 @@ def create_app(settings: Settings | None = None, database_engine: sa.Engine | No
         configuration = settings or get_settings()
         application.state.settings = configuration
         configure_logging(configuration.log_format)
+        if configuration.environment == "production":
+            for warning in production_warnings(configuration):
+                log.warning("production readiness: %s", warning)
         engine = database_engine if database_engine is not None else build_engine(configuration)
         application.state.session_factory = sessionmaker(engine, expire_on_commit=False)
         application.state.rate_limiter = RateLimiter()

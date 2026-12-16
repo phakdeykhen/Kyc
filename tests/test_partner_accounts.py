@@ -1,14 +1,16 @@
 """Partner portal phases 1-2: registration, sign-in, 2FA, superadmin review, environments, dashboard."""
 
+from datetime import datetime, timedelta, timezone
 import time
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from kyc.db.models import Organization
+from kyc.db.models import KYCSession, Organization
 from kyc.db.partner_models import (Partner, PartnerApplication, PartnerAuditLog, PartnerEnvironment, PartnerQuota,
                                    PartnerUser, PlatformNotification, PortalSession)
+from kyc.domain.enums import DocumentType, SessionStatus, VerificationLevel
 from kyc.partners.security import totp_code, verify_totp
 from tests.partner_helpers import PASSWORD, PortalCase, registration
 
@@ -196,7 +198,7 @@ class SuperadminReviewTests(PortalCase):
 
     async def test_partner_cannot_reach_admin_routes_and_anonymous_cannot_either(self):
         browser, _ = await self.register()
-        for path in ("/api/admin/applications", "/api/admin/partners", "/api/admin/notifications"):
+        for path in ("/api/admin/applications", "/api/admin/partners", "/api/admin/sessions", "/api/admin/notifications"):
             self.assertEqual((await browser.get(path))[0], 401)
             self.assertEqual((await self.browser().get(path))[0], 401)
 
@@ -229,6 +231,53 @@ class SuperadminReviewTests(PortalCase):
         self.assertEqual(detail["members"][0]["role"], "OWNER")
         with Session(self.engine) as db:
             self.assertEqual(db.scalar(sa.select(sa.func.count()).select_from(PartnerApplication)), 1)
+
+
+class AdminSessionsTests(PortalCase):
+    def seed_session(self, organization_id, status: SessionStatus, minutes_ago: int) -> str:
+        created = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+        session_id = uuid4()
+        row = KYCSession(id=session_id, organization_id=UUID(str(organization_id)), user_id="KHEN PHAKDEY", country="KH",
+                         expected_document_type=DocumentType.KH_NATIONAL_ID,
+                         verification_level=VerificationLevel.DOCUMENT_FACE_LIVENESS, status=status,
+                         created_at=created, updated_at=created, expires_at=created + timedelta(minutes=15))
+        with Session(self.engine) as db, db.begin():
+            db.add(row)
+        return str(session_id)
+
+    async def test_superadmin_lists_sessions_across_partners_without_personal_data(self):
+        alice, alice_body = await self.approved_partner()
+        bob, _ = await self.approved_partner()
+        alice_org, bob_org = await self.environment_org(alice), await self.environment_org(bob)
+        oldest = self.seed_session(alice_org, SessionStatus.CREATED, 30)
+        newest = self.seed_session(bob_org, SessionStatus.SELFIE_REQUIRED, 1)
+        review = self.seed_session(alice_org, SessionStatus.MANUAL_REVIEW, 10)
+        done = self.seed_session(bob_org, SessionStatus.VERIFIED, 20)
+        self.seed_session(self.org, SessionStatus.CREATED, 5)  # directly provisioned tenant: not a partner's
+        admin = await self.admin()
+
+        code, listing, _ = await admin.get("/api/admin/sessions")
+        self.assertEqual(code, 200, listing)
+        self.assertEqual([item["id"] for item in listing["items"]], [newest, review, done, oldest])
+        self.assertEqual((listing["total"], listing["counts"]), (4, {"active": 3, "manual_review": 1}))
+        self.assertEqual(listing["items"][1]["partner"]["company_name"], alice_body["company_name"])
+        self.assertEqual(listing["items"][0]["environment"], "SANDBOX")
+        self.assertNotIn("KHEN PHAKDEY", str(listing))
+
+        _, active, _ = await admin.get("/api/admin/sessions?status=ACTIVE")
+        self.assertEqual([item["id"] for item in active["items"]], [newest, review, oldest])
+        _, finished, _ = await admin.get("/api/admin/sessions?status=FINISHED")
+        self.assertEqual([item["id"] for item in finished["items"]], [done])
+        _, one, _ = await admin.get("/api/admin/sessions?status=MANUAL_REVIEW")
+        self.assertEqual([item["id"] for item in one["items"]], [review])
+        partner_id = listing["items"][1]["partner"]["id"]
+        _, mine, _ = await admin.get(f"/api/admin/sessions?partner_id={partner_id}")
+        self.assertEqual([item["id"] for item in mine["items"]], [review, oldest])
+        _, page_two, _ = await admin.get("/api/admin/sessions?page=2&page_size=3")
+        self.assertEqual(([item["id"] for item in page_two["items"]], page_two["pages"]), ([oldest], 2))
+        _, production, _ = await admin.get("/api/admin/sessions?environment=PRODUCTION")
+        self.assertEqual(production["total"], 0)
+        self.assertEqual((await admin.get("/api/admin/sessions?status=NOPE"))[0], 422)
 
 
 class TenantIsolationTests(PortalCase):

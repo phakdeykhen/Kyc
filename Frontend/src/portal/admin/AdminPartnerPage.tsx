@@ -43,6 +43,7 @@ export default function AdminPartnerPage() {
           <PageHead title={data.partner.company_name} description={`${humanize(data.partner.business_type)} · ${data.partner.country} · registered ${dateTime(data.partner.created_at)}`}
             actions={<>
               <StatusBadge status={data.partner.status} />
+              {data.environments.length > 0 && <Link className="p-btn" to={`/admin/sessions?partner=${data.partner.id}`}>View sessions</Link>}
               {data.partner.status === "ACTIVE" && <button className="p-btn danger" onClick={() => setAction("suspend")}>Suspend</button>}
               {data.partner.status === "SUSPENDED" && <button className="p-btn" onClick={() => setAction("reactivate")}>Reactivate</button>}
             </>} />
