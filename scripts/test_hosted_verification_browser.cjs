@@ -56,8 +56,11 @@ async function main() {
         assert.deepEqual(paths, [], "A link without its organization must not call the API");
       } else {
         await page.getByText("Synthetic School", { exact: true }).waitFor();
-        await page.getByText("SANDBOX · simulation", { exact: true }).waitFor();
+        await page.getByText("Test mode", { exact: true }).waitFor();
         if (["document", "khmer", "camera_denied", "console_link"].includes(scenario)) {
+          await page.locator("#intro").waitFor({ state: "visible" });
+          assert.equal(await page.locator("#step-num").textContent(), "1/3");
+          await page.locator("#intro-continue").click();
           await page.locator("#capture").waitFor({ state: "visible" });
           assert.equal(await page.locator("#file").isDisabled(), true);
           await page.locator("#document-consent").check();
@@ -68,6 +71,7 @@ async function main() {
             await page.screenshot({ path: "artifacts/hosted-verification-km.png", fullPage: true });
           }
           await page.reload();
+          await page.locator("#intro-continue").click();
           await page.locator("#capture").waitFor({ state: "visible" });
           assert.equal(await page.locator("#document-consent").isChecked(), false);
         } else if (scenario === "selfie") {

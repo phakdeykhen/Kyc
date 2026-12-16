@@ -37,7 +37,7 @@ const SCORE_LABELS = {
   document_coverage: "Coverage", perspective_score: "Alignment", resolution_score: "Resolution", overall_quality: "Overall",
 };
 const state = { apiKey: "", orgId: "", session: null, sides: [], current: null, stream: null, busy: false,
-  documentConsentRecorded: false, mode: "setup", cameraVersion: 0, pollTimer: null, polling: false, live: null,
+  documentConsentRecorded: false, mode: "setup", introDone: false, thumbs: {}, lastBlob: null, cameraVersion: 0, pollTimer: null, polling: false, live: null,
   // Guided liveness timing: one server check per interval (≈90 a minute, inside the client-token rate limit),
   // a stronger hint after nudgeAfterMs without progress, and a help card after helpAfterMs.
   guideIntervalMs: 650, nudgeAfterMs: 5000, helpAfterMs: 15000 };
@@ -104,8 +104,79 @@ function setMode(mode) {
   $("selfie").hidden = mode !== "selfie";
   $("liveness").hidden = mode !== "liveness";
   $("processing").hidden = mode !== "processing";
+  if (HOSTED) {
+    $("intro").hidden = mode !== "intro";
+    if (mode !== "setup") $("setup").hidden = true;
+    renderStepbar();
+  }
   updateButtons();
 }
+
+// --- Hosted page: step bar, document screen, side rows, face ring, finish screen ---
+const DOCUMENT_NAMES = { PASSPORT: "Passport", KH_NATIONAL_ID: "Cambodian ID card", NATIONAL_ID: "National ID card",
+  ID_CARD: "ID card", DRIVING_LICENSE: "Driving licence", DRIVERS_LICENSE: "Driving licence", RESIDENCE_PERMIT: "Residence permit" };
+const SIDE_NAMES = { FRONT: "Front side", BACK: "Back side", DATA_PAGE: "Photo page" };
+const sideName = (side) => SIDE_NAMES[side] || side.replace("_", " ").toLowerCase();
+function documentName(type) {
+  if (DOCUMENT_NAMES[type]) return DOCUMENT_NAMES[type];
+  const words = String(type || "ID card").toLowerCase().replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+function hostedSteps() {
+  const level = (hostedContext && hostedContext.verification_level) || "DOCUMENT_FACE_LIVENESS";
+  const steps = [{ mode: "document", name: "Document" }];
+  if (level.includes("FACE")) steps.push({ mode: "selfie", name: "Selfie" });
+  if (level.includes("LIVENESS")) steps.push({ mode: "liveness", name: "Movement check" });
+  return steps;
+}
+function renderStepbar() {
+  const steps = hostedSteps();
+  const mode = state.mode === "intro" ? "document" : state.mode;
+  const index = steps.findIndex((step) => step.mode === mode);
+  const finished = mode === "processing" || mode === "done";
+  $("stepbar").hidden = index < 0 && !finished;
+  if ($("stepbar").hidden) return;
+  const number = finished ? steps.length : index + 1;
+  $("step-num").textContent = `${number}/${steps.length}`;
+  $("step-ring").style.setProperty("--p", String(finished ? 1 : number / steps.length));
+  $("step-name").textContent = finished ? "Checking" : steps[index].name;
+}
+function showIntro() {
+  setMode("intro");
+  $("intro-doc").textContent = documentName(hostedContext.expected_document_type);
+  const sides = hostedContext.required_sides || [];
+  const items = [sides.length > 1 ? `Photos of the ${sides.map((side) => sideName(side).toLowerCase()).join(" and ")}` : "A photo of your document"];
+  hostedSteps().slice(1).forEach((step) => items.push(step.mode === "selfie" ? "A selfie" : "A short movement check: turn your head when asked"));
+  $("intro-steps").replaceChildren(...items.map((text) => {
+    const item = document.createElement("li");
+    item.textContent = text;
+    return item;
+  }));
+}
+const RING_TICKS = 72;
+function buildRing(stage) {
+  const svgNS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("viewBox", "0 0 200 200");
+  svg.setAttribute("class", "ring");
+  svg.setAttribute("aria-hidden", "true");
+  for (let index = 0; index < RING_TICKS; index++) {
+    const angle = (index / RING_TICKS) * Math.PI * 2 - Math.PI / 2;
+    const line = document.createElementNS(svgNS, "line");
+    line.setAttribute("x1", String(100 + Math.cos(angle) * 88)); line.setAttribute("y1", String(100 + Math.sin(angle) * 88));
+    line.setAttribute("x2", String(100 + Math.cos(angle) * 97)); line.setAttribute("y2", String(100 + Math.sin(angle) * 97));
+    svg.append(line);
+  }
+  stage.append(svg);
+  return svg;
+}
+function setRing(stage, fraction) {
+  const svg = stage && stage.querySelector("svg.ring");
+  if (!svg) return;
+  const lit = Math.round(Math.max(0, Math.min(1, fraction || 0)) * RING_TICKS);
+  svg.querySelectorAll("line").forEach((line, index) => line.classList.toggle("on", index < lit));
+}
+if (HOSTED) document.querySelectorAll(".selfie-stage").forEach(buildRing);
 
 function readCredentials() {
   if (!$("api-key").reportValidity() || !$("org-id").reportValidity()) return false;
@@ -150,6 +221,7 @@ function comparisonVerdict(comparison) {
 }
 
 function renderSides(progress) {
+  if (HOSTED) return renderSideRows(progress);
   const list = $("sides");
   list.replaceChildren(...state.sides.map((side) => {
     const item = document.createElement("li");
@@ -159,6 +231,29 @@ function renderSides(progress) {
     return item;
   }));
   $("side-label").textContent = state.current ? state.current.replace("_", " ") : "complete";
+}
+
+function renderSideRows(progress) {
+  $("sides").replaceChildren(...state.sides.map((side) => {
+    const done = progress ? progress[side] === "ACCEPTED" : !!state.thumbs[side];
+    const item = document.createElement("li");
+    item.className = `side-row${done ? " done" : side === state.current ? " current" : ""}`;
+    const thumb = document.createElement("span");
+    thumb.className = "thumb";
+    if (done && state.thumbs[side]) thumb.style.backgroundImage = `url("${state.thumbs[side]}")`;
+    const text = document.createElement("span");
+    text.className = "side-text";
+    const name = document.createElement("strong");
+    name.textContent = sideName(side);
+    const status = document.createElement("small");
+    status.textContent = done ? "Uploaded" : side === state.current ? "Take a photo or upload one below" : "Next";
+    text.append(name, status);
+    item.append(thumb, text);
+    return item;
+  }));
+  $("side-label").textContent = state.current ? sideName(state.current) : "complete";
+  $("capture-title").firstChild.textContent = "";
+  $("capture-title").querySelector("#side-label").textContent = state.current ? `Photograph the ${sideName(state.current).toLowerCase()}` : "Document captured";
 }
 
 async function startSession(event) {
@@ -254,10 +349,11 @@ async function followSession() {
     stopCamera();
     state.current = null;
     setMode("processing");
-    $("processing-info").textContent = "Checking your details. This usually takes a few seconds.";
+    $("processing-info").textContent = HOSTED ? "This usually takes a few seconds. Please keep this page open." : "Checking your details. This usually takes a few seconds.";
     state.pollTimer = setTimeout(refreshSession, 2000);
   } else if (status === "CREATED" || status === "DOCUMENT_REQUIRED") {
     stopPolling();
+    if (HOSTED && !state.introDone) return showIntro();
     await prepareDocument();
   } else {
     stopPolling();
@@ -278,6 +374,11 @@ async function followSession() {
     if (HOSTED) {
       $("setup").hidden = true;
       $("hosted-recovery").hidden = true;
+      const finished = ["VERIFIED", "MANUAL_REVIEW", "PROCESSING"].includes(status) || !outcome;
+      $("result").classList.add("final", finished ? "good" : "bad");
+      $("finish-icon").hidden = false;
+      $("result-title").textContent = finished ? (hostedContext.locale === "km" ? "អ្នករួចរាល់ហើយ" : "You're all set")
+        : (hostedContext.locale === "km" ? "មិនអាចបញ្ចប់បានទេ" : "We couldn't finish");
       if (hostedContext.return_url) {
         $("return-link").href = hostedContext.return_url;
         $("return-link").hidden = false;
@@ -419,6 +520,7 @@ async function submit(blob) {
     return updateButtons();
   }
   $("hint").textContent = "Checking quality…";
+  state.lastBlob = blob;
   const form = new FormData();
   form.append("side", state.current);
   form.append("file", blob, "capture.jpg");
@@ -549,6 +651,7 @@ function coach(text, progress, good = false) {
   $("liveness-frame").classList.toggle("good", good);
   $("liveness-meter").hidden = progress === null;
   if (progress !== null) $("liveness-meter-fill").style.width = `${Math.round(progress * 100)}%`;
+  if (HOSTED) setRing($("liveness-video").parentElement, good ? 1 : progress);
 }
 
 async function guideCall(index, blob) {
@@ -754,7 +857,7 @@ function showResult(body) {
   $("result").hidden = false;
   const accepted = body.capture_status === "ACCEPTED";
   $("verdict").className = `verdict ${accepted ? "ok" : "retry"}`;
-  $("verdict").textContent = accepted ? `${body.side.replace("_", " ")} photo accepted` : `Please retake the ${body.side.replace("_", " ")}`;
+  $("verdict").textContent = accepted ? `${sideName(body.side)}: photo accepted` : `Please retake the ${sideName(body.side).toLowerCase()}`;
   $("instructions").replaceChildren(...body.instructions.map((code) => {
     const item = document.createElement("li");
     item.textContent = TEXT[code] || "Please take another clear document photo.";
@@ -774,11 +877,12 @@ function showResult(body) {
     value.append(meter, number);
     return [term, value];
   }));
+  if (accepted && state.lastBlob && typeof URL !== "undefined" && URL.createObjectURL) state.thumbs[body.side] = URL.createObjectURL(state.lastBlob);
   const remaining = state.sides.filter((side) => body.sides[side] !== "ACCEPTED");
   state.current = remaining[0] || null;
   renderSides(body.sides);
   $("next").textContent = state.current
-    ? `Next: capture the ${state.current.replace("_", " ")}. ${body.attempts_remaining} attempts left.`
+    ? `Next: the ${sideName(state.current).toLowerCase()}. ${body.attempts_remaining} attempts left.`
     : "Photo quality passed for all sides. We are now checking your document details. Identity verification is still in progress.";
   if (!state.current) {
     stopCamera();
@@ -814,6 +918,7 @@ if (!HOSTED) $("session-form").addEventListener("submit", startSession);
 })();
 if (!HOSTED) $("resume-session").addEventListener("click", resumeSession);
 $("refresh-session").addEventListener("click", refreshSession);
+if (HOSTED) $("intro-continue").addEventListener("click", () => { state.introDone = true; prepareDocument(); });
 $("biometric-consent").addEventListener("change", updateButtons);
 $("document-consent").addEventListener("change", updateButtons);
 $("shoot").addEventListener("click", async () => submit(await grabFrame()));
@@ -860,10 +965,15 @@ if (HOSTED) (async function loadHostedSession() {
     document.documentElement.lang = hostedContext.locale;
     $("tenant-name").textContent = hostedContext.branding.display_name;
     document.documentElement.style.setProperty("--accent", hostedContext.branding.color);
-    $("environment-label").textContent = hostedContext.sandbox ? "SANDBOX · simulation" : "Identity verification";
+    $("environment-label").textContent = hostedContext.sandbox ? "Test mode" : "Secure verification";
+    $("environment-label").classList.toggle("test", !!hostedContext.sandbox);
     $("hosted-notice").textContent = hostedContext.sandbox
-      ? "Sandbox: use synthetic test images only. Results here are simulations and cannot be used as production verification."
+      ? "Test mode: use test documents only. Results are not a real identity check."
       : hostedContext.locale === "km" ? "សូមផ្តល់ការយល់ព្រម រួចថតឯកសារ និងមុខរបស់អ្នក។" : "Give your consent, then capture your document and face.";
+    const englishTitles = { "selfie-title": "Take a selfie", "liveness-title": "Movement check", "processing-title": "Verifying your ID",
+      "shoot": "Take photo", "selfie-shoot": "Take selfie" };
+    for (const [id, label] of Object.entries(englishTitles)) $(id).textContent = label;
+    $("selfie-title").nextElementSibling.textContent = "Look straight at the camera with your face inside the circle, both eyes visible and even light.";
     if (hostedContext.locale === "km") {
       const labels = { "selfie-title": "ថតរូបមុខរបស់អ្នក", "liveness-title": "បញ្ជាក់ថាអ្នកកំពុងនៅទីនេះ",
         "processing-title": "កំពុងពិនិត្យឯកសាររបស់អ្នក", "result-title": "លទ្ធផល", "shoot": "ថតរូបឯកសារ",
