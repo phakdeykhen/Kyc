@@ -1,12 +1,20 @@
 # KYC Simulator (Flutter)
 
-Runs real **sandbox** verifications from a phone, the way a partner's own app would:
-consent → document photos → selfie → liveness head movements → result.
+Lets an **approved partner** test identity verification on a phone, the way their own app and
+backend will run it: consent → document photos → selfie → liveness head movements → result.
 
-- Sign in with a **partner portal** account (email + password, then the 2FA code if it is on).
-- Each run is a Testing-playground run: the server creates a sandbox session and returns a
-  short-lived client token (`kst_…`) that only works for that one session. No API key is on the phone.
-- History shows earlier runs; an unfinished run can be continued.
+## Connect
+
+1. Get approved as a partner in the KYC partner portal.
+2. Portal → **API keys** → **Sandbox** → **Create key**.
+3. In the app tap **Scan QR code** and scan the code shown with the new key
+   (or type the key and the Organization ID).
+
+Only sandbox keys (`kyc_test_…`) are accepted; live keys never go on a phone. The key is kept in
+the phone's secure storage (Keychain / Keystore). **Disconnect** removes it.
+
+The app then does what a partner integration does: `POST /v1/kyc/sessions` with the key, a
+short-lived client token per session for the capture steps, and `GET /v1/kyc/{id}/result`.
 
 ## Run
 
@@ -16,9 +24,10 @@ flutter run                 # pick a simulator or a connected phone
 flutter test && flutter analyze
 ```
 
-Server: **Production** (`https://kyc.opssolution.tech`), **Local** (API on this computer:
-`http://10.0.2.2:8000` from the Android emulator, `http://127.0.0.1:8000` from the iOS Simulator),
-or a custom address.
+Servers: **Production** (`https://kyc.opssolution.tech`), **Local** (`http://10.0.2.2:8000` from
+the Android emulator, `http://127.0.0.1:8000` from the iOS Simulator), or a custom address.
 
-The iOS Simulator has no camera: use **Upload** for the document and selfie. The liveness step
-needs a real camera, so run on a phone for the full workflow.
+The iOS Simulator has no camera: use **Upload** for photos. Liveness needs a real camera.
+
+This app is built on developer machines only. It is excluded from the CI/CD pipeline
+(`paths-ignore: mobile/**`) and from the server Docker images (`.dockerignore`).

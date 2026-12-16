@@ -7,3 +7,5 @@ __pycache__
 prototypes
 artifacts
 var/
+# Flutter simulator: never part of a server image
+mobile/
