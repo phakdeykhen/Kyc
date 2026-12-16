@@ -13,6 +13,13 @@ from PIL import Image, UnidentifiedImageError
 EDITORS = ("photoshop", "gimp", "lightroom", "pixelmator", "affinity photo", "paint.net", "picsart", "snapseed",
            "canva", "fotor", "photopea", "facetune", "remini", "meitu", "photoroom")
 SCREENSHOT = re.compile(rb"screenshot", re.IGNORECASE)
+# Only XMP fields that name the software that made or changed the file. Namespace prefixes such as
+# `photoshop:DateCreated`, which iPhone and other camera photos carry unedited, are never matched.
+XMP_TOOLS = re.compile(rb"(?:CreatorTool|softwareAgent|Software)(?:\s*=\s*\"([^\"]*)\"|>([^<]*)<)", re.IGNORECASE)
+
+
+def xmp_tools(xmp: bytes) -> bytes:
+    return b" ".join(attribute or element for attribute, element in XMP_TOOLS.findall(xmp)).lower()
 
 
 def read(data: bytes) -> tuple[str | None, bool, date | None]:
@@ -30,7 +37,8 @@ def read(data: bytes) -> tuple[str | None, bool, date | None]:
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
         return None, False, None
     joined = " ".join(texts).lower()
-    editor = next((name for name in EDITORS if name in joined or name.encode() in xmp.lower()), None)
+    tools = xmp_tools(xmp)
+    editor = next((name for name in EDITORS if name in joined or name.encode() in tools), None)
     screenshot = "screenshot" in joined or bool(SCREENSHOT.search(xmp))
     captured = None
     if original:
