@@ -7,6 +7,8 @@ import { useAsync } from "../useAsync";
 import { applicantLink } from "@/pages/verify/applicantLink";
 import { Alert, Empty, EnvBadge, ErrorAlert, Field, Loading, Modal, PageHead, SimulatedBadge, Spinner, StatusBadge } from "../components/ui";
 import { dateOnly, dateTime, humanize } from "../format";
+import { Select } from "../components/Select";
+import { CountrySelect } from "../components/CountrySelect";
 
 type SessionKind = "OCR" | "MRZ" | "FACE_MATCH" | "LIVENESS" | "FULL";
 
@@ -239,11 +241,10 @@ function RunTab({ catalog, applicants }: { catalog: Catalog; applicants: Applica
           ))}
         </div>
         <div className="p-form-grid">
-          <Field label="Document type"><select className="p-select" value={documentType} onChange={(event) => setDocumentType(event.target.value)}>{catalog.document_types.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}</select></Field>
-          <Field label="Issuing country" hint="ISO alpha-2, e.g. KH"><input className="p-input" maxLength={2} value={country} onChange={(event) => setCountry(event.target.value.toUpperCase())} /></Field>
-          <Field label="Test applicant (optional)" full><select className="p-select" value={applicantId} onChange={(event) => setApplicantId(event.target.value)}>
-            <option value="">None</option>{applicants.map((item) => <option key={item.id} value={item.id}>{item.full_name} · {item.document_number}</option>)}
-          </select></Field>
+          <Field label="Document type" required custom><Select value={documentType} onChange={setDocumentType} aria-label="Document type" options={catalog.document_types.map((item) => ({ value: item, label: humanize(item) }))} /></Field>
+          <Field label="Issuing country" required custom><CountrySelect value={country} onChange={setCountry} required /></Field>
+          <Field label="Test applicant" optional full custom><Select value={applicantId} onChange={setApplicantId} aria-label="Test applicant" searchable searchPlaceholder="Search test applicants"
+            options={[{ value: "", label: "None" }, ...applicants.map((item) => ({ value: item.id, label: `${item.full_name} · ${item.document_number}` }))]} /></Field>
         </div>
         <div><button className="p-btn primary" disabled={busy} onClick={start}>{busy && <Spinner />}<Play size={14} />Start sandbox session</button></div>
       </div>
@@ -264,7 +265,7 @@ function RunTab({ catalog, applicants }: { catalog: Catalog; applicants: Applica
           <h2 style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}><Cpu size={16} />NFC chip check</h2><SimulatedBadge label="Simulated: no chip hardware" />
         </div>
         <p className="p-muted" style={{ margin: 0 }}>Browsers cannot read chips, so this builds a synthetic ePassport chip (from the selected test applicant) signed by a fictional test PKI, then runs the real server-side chip verification on it.</p>
-        <Field label="Scenario"><select className="p-select" value={scenario} onChange={(event) => setScenario(event.target.value)}>{catalog.nfc_scenarios.map((item) => <option key={item.scenario} value={item.scenario}>{humanize(item.scenario)}</option>)}</select></Field>
+        <Field label="Scenario" custom><Select value={scenario} onChange={setScenario} aria-label="Scenario" options={catalog.nfc_scenarios.map((item) => ({ value: item.scenario, label: humanize(item.scenario) }))} /></Field>
         <p className="p-small p-muted" style={{ margin: 0 }}>{catalog.nfc_scenarios.find((item) => item.scenario === scenario)?.description}</p>
         <div><button className="p-btn" disabled={busy} onClick={simulate}>{busy && <Spinner />}Run simulated NFC check</button></div>
         {nfc && <div className="p-stack"><div className="p-row"><StatusBadge status={nfc.decision} /><span className="p-small p-muted">{nfc.processing_ms} ms</span></div><ResultDetails run={nfc} /></div>}

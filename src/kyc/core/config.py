@@ -115,6 +115,10 @@ class Settings(BaseSettings):
     portal_cookie_secure: bool | None = None
     portal_password_scrypt_n: int = Field(default=2 ** 15, ge=2 ** 10, le=2 ** 20)
     partner_terms_version: str = Field(default="PARTNER-TERMS-2026.12", min_length=1, max_length=40)
+    # Sign in / sign up with Google (OAuth client of type "Web application"). Off unless both are set.
+    # Authorized redirect URI: <integration_public_base_url>/api/partner/auth/google/callback
+    partner_google_client_id: str | None = Field(default=None, max_length=200)
+    partner_google_client_secret: SecretStr | None = None
     partner_invite_ttl_hours: int = Field(default=72, ge=1, le=336)
     partner_api_log_retention_days: int = Field(default=90, ge=1, le=730)
     sandbox_monthly_quota: int = Field(default=1000, ge=1, le=10_000_000)
