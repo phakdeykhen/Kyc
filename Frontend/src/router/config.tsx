@@ -34,6 +34,7 @@ import AdminApplications from "../portal/admin/AdminApplicationsPage";
 import AdminPartners from "../portal/admin/AdminPartnersPage";
 import AdminPartner from "../portal/admin/AdminPartnerPage";
 import AdminNotifications from "../portal/admin/AdminNotificationsPage";
+import AdminSessions from "../portal/admin/AdminSessionsPage";
 
 // Routes are grouped by who uses them, because each group holds a different credential:
 //   staff (reviewer token, signed in at /signin)   /console, /review, /sessions, /developers, /verify/new
@@ -88,6 +89,7 @@ const routes: RouteObject[] = [
           { path: "/admin", element: <AdminApplications /> },
           { path: "/admin/partners", element: <AdminPartners /> },
           { path: "/admin/partners/:partnerId", element: <AdminPartner /> },
+          { path: "/admin/sessions", element: <AdminSessions /> },
           { path: "/admin/notifications", element: <AdminNotifications /> },
         ],
       },

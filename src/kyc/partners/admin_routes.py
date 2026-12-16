@@ -1,4 +1,4 @@
-"""Superadmin API (`/api/admin/*`): partner applications, partners, notifications.
+"""Superadmin API (`/api/admin/*`): partner applications, partners, verification sessions, notifications.
 
 Superadmins are provisioned with scripts/manage_partners.py. Their session cookie is
 separate from partner sessions and is never accepted by partner routes (or vice versa).
@@ -11,10 +11,14 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 import sqlalchemy as sa
 
-from kyc.db.partner_models import (Partner, PartnerApplication, PartnerAuditLog, PartnerUser, PartnerUserRole,
+from kyc.db.models import KYCSession
+from kyc.db.partner_models import (Partner, PartnerApplication, PartnerAuditLog, PartnerEnvironment, PartnerUser, PartnerUserRole,
                                    PlatformAdmin, PlatformNotification, PortalSession)
+from kyc.domain.enums import SessionStatus
+from kyc.domain.state_machine import TERMINAL_STATUSES
 from kyc.partners import insights, mfa, service
 from kyc.partners.auth import ADMIN_COOKIE, Superadmin, SuperadminPendingMfa, check_csrf, clear_session_cookie, set_session_cookie
+from kyc.partners.context import enter_environment
 from kyc.partners.routes import client, throttle
 from kyc.partners.schemas import ApplicationDecision, Login, MfaCode, QuotaUpdate
 
@@ -201,3 +205,61 @@ def set_partner_quota(partner_id: UUID, environment: Literal["SANDBOX", "PRODUCT
     """Change one environment's quota. Applies from the next API call and is recorded in the partner's audit log."""
     quota = insights.update_quota(admin.db, partner_id, environment, body.model_dump(), admin.actor.actor_id, admin.request)
     return {"environment": environment, "quota": insights.quota_view(quota)}
+
+
+# --- Verification sessions across partners ---
+
+SESSION_FILTERS = frozenset({"ACTIVE", "FINISHED", *(value.value for value in SessionStatus)})
+
+
+@router.get("/sessions")
+def sessions(admin: Superadmin, partner_id: UUID | None = None,
+             environment: Literal["SANDBOX", "PRODUCTION"] | None = None, status: Annotated[str | None, Query(max_length=32)] = None,
+             page: Annotated[int, Query(ge=1, le=200)] = 1, page_size: Annotated[int, Query(ge=1, le=100)] = 25):
+    """Verification sessions in every partner environment, newest first.
+
+    Sessions are isolated per tenant by row-level security, so each environment is read inside its own
+    tenant context and the pages are merged here. Only workflow metadata is returned: the partner's user
+    reference and every captured document, face or field stay inside the tenant.
+    """
+    if status and status not in SESSION_FILTERS:
+        raise HTTPException(422, detail="status: Unknown session status.")
+    query = sa.select(PartnerEnvironment, Partner).join(Partner, Partner.id == PartnerEnvironment.partner_id)
+    if partner_id:
+        query = query.where(PartnerEnvironment.partner_id == partner_id)
+    if environment:
+        query = query.where(PartnerEnvironment.environment == environment)
+    targets = admin.db.execute(query).all()
+    terminal = [value.value for value in TERMINAL_STATUSES]
+    window = page * page_size
+    total, merged = 0, []
+    counts = {"active": 0, "manual_review": 0}
+    for env, partner in targets:
+        enter_environment(admin.db, env.organization_id)
+        scoped = sa.select(KYCSession).where(KYCSession.organization_id == env.organization_id)
+        if status == "ACTIVE":
+            scoped = scoped.where(KYCSession.status.not_in(terminal))
+        elif status == "FINISHED":
+            scoped = scoped.where(KYCSession.status.in_(terminal))
+        elif status:
+            scoped = scoped.where(KYCSession.status == status)
+        total += admin.db.scalar(sa.select(sa.func.count()).select_from(scoped.subquery())) or 0
+        for value, count in admin.db.execute(sa.select(KYCSession.status, sa.func.count()).where(
+                KYCSession.organization_id == env.organization_id).group_by(KYCSession.status)).all():
+            if value not in terminal:
+                counts["active"] += count
+            if value == SessionStatus.MANUAL_REVIEW:
+                counts["manual_review"] += count
+        rows = admin.db.scalars(scoped.order_by(KYCSession.created_at.desc(), KYCSession.id.desc()).limit(window)).all()
+        merged.extend((row, env, partner) for row in rows)
+    merged.sort(key=lambda item: (service.aware(item[0].created_at), str(item[0].id)), reverse=True)
+    start = (page - 1) * page_size
+    return {"total": total, "page": page, "page_size": page_size, "pages": max(math.ceil(total / page_size), 1),
+            "counts": counts,
+            "items": [{"id": row.id, "partner": {"id": partner.id, "company_name": partner.company_name},
+                       "environment": env.environment, "country": row.country,
+                       "document_type": row.expected_document_type, "verification_level": row.verification_level,
+                       "status": row.status, "created_at": service.aware(row.created_at),
+                       "updated_at": service.aware(row.updated_at), "expires_at": service.aware(row.expires_at),
+                       "erased": row.erased_at is not None}
+                      for row, env, partner in merged[start:start + page_size]]}
