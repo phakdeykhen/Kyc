@@ -7,6 +7,7 @@ import { useAsync } from "../useAsync";
 import type { Environment, EnvironmentInfo } from "../types";
 import { Alert, CopyButton, Empty, EnvBadge, ErrorAlert, Field, Loading, Modal, PageHead, Spinner, StatusBadge } from "../components/ui";
 import { dateTime, relative } from "../format";
+import { Select } from "../components/Select";
 
 export interface ApiKey {
   id: string;
@@ -56,13 +57,14 @@ function CreateKeyModal({ environment, scopes, rpm, onClose, onIssued }: {
 }) {
   const { can } = usePortal();
   const [name, setName] = useState("");
-  const [chosen, setChosen] = useState<string[]>(scopes.filter((item) => item.default).map((item) => item.scope));
+  // No permission picker: a key gets every permission this user may grant here.
+  const chosen = scopes.filter((item) => !(environment === "PRODUCTION" && item.sensitive_in_production && !can("keys:manage_live")))
+    .map((item) => item.scope);
   const [expires, setExpires] = useState("");
   const [cidrs, setCidrs] = useState("");
   const [rate, setRate] = useState(String(rpm));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const toggle = (scope: string) => setChosen((current) => current.includes(scope) ? current.filter((item) => item !== scope) : [...current, scope]);
   const submit = async () => {
     setBusy(true); setError("");
     try {
@@ -85,23 +87,9 @@ function CreateKeyModal({ environment, scopes, rpm, onClose, onIssued }: {
         <ErrorAlert error={error} />
         <div className="p-form-grid">
           <Field label="Name" hint="Where the key is used, e.g. “Backend server”"><input className="p-input" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} autoFocus /></Field>
-          <Field label="Expires"><select className="p-select" value={expires} onChange={(event) => setExpires(event.target.value)}>{EXPIRY_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
+          <Field label="Expires" custom><Select aria-label="Expires" value={expires} onChange={setExpires} options={EXPIRY_OPTIONS.map(([value, label]) => ({ value, label }))} /></Field>
           <Field label="Rate limit (requests per minute)" hint={`At most ${rpm} in this environment`}><input className="p-input" type="number" min={1} max={rpm} value={rate} onChange={(event) => setRate(event.target.value)} /></Field>
           <Field label="IP allow-list" hint="CIDRs separated by commas or spaces. Empty: your company allow-list, or any address."><input className="p-input" placeholder="203.0.113.0/24" value={cidrs} onChange={(event) => setCidrs(event.target.value)} /></Field>
-        </div>
-        <div>
-          <span className="p-label">Permissions</span>
-          <div className="p-stack" style={{ gap: 8, marginTop: 6 }}>
-            {scopes.map((item) => {
-              const locked = environment === "PRODUCTION" && item.sensitive_in_production && !can("keys:manage_live");
-              return (
-                <label key={item.scope} className="p-check">
-                  <input type="checkbox" checked={chosen.includes(item.scope)} disabled={locked} onChange={() => toggle(item.scope)} />
-                  <span><code>{item.scope}</code> <span className="p-muted">{item.description}</span>{item.sensitive_in_production && environment === "PRODUCTION" && <span className="p-badge warning" style={{ marginLeft: 6 }}>sensitive</span>}</span>
-                </label>
-              );
-            })}
-          </div>
         </div>
       </div>
     </Modal>
