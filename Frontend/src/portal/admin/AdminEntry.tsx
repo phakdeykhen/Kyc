@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import AdminApplications from "./AdminApplicationsPage";
 import AdminGoLive from "./AdminGoLivePage";
 import AdminNotifications from "./AdminNotificationsPage";
@@ -7,7 +8,7 @@ import AdminPlanned from "./AdminPlannedPage";
 import AdminSessions from "./AdminSessionsPage";
 import type { AdminPage } from "./adminNav";
 
-const ADMIN_PAGES: Record<AdminPage, JSX.Element> = {
+const ADMIN_PAGES: Record<AdminPage, ReactElement> = {
   overview: <AdminOverview />,
   partners: <AdminPartners />,
   registrations: <AdminApplications />,
