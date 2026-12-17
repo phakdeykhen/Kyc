@@ -134,6 +134,11 @@ ACTIVITY_LABELS = {
     "TEST_VERIFICATION_RUN": "Test verification", "PROFILE_UPDATED": "Company profile changed", "PROFILE_LOGO_UPDATED": "Company logo changed",
     "PROFILE_LOGO_REMOVED": "Company logo removed",
     "SECURITY_SETTINGS_UPDATED": "Security settings changed", "GO_LIVE_SUBMITTED": "Go Live request submitted",
+    "GO_LIVE_APPROVED": "Production access approved", "GO_LIVE_REJECTED": "Go Live request declined",
+    "APPLICATION_CREATED": "Application created", "APPLICATION_CONFIGURED": "Application changed",
+    "APPLICATION_ENABLED": "Application enabled", "APPLICATION_DISABLED": "Application disabled",
+    "APPLICATION_CREDENTIAL_CREATED": "Application credential created", "APPLICATION_CREDENTIAL_REVOKED": "Application credential revoked",
+    "VERIFICATION_REPORT_DOWNLOADED": "Verification report downloaded",
     "QUOTA_UPDATED": "Quota changed by the platform", "MEMBER_INVITED": "Team member invited", "MEMBER_ROLE_CHANGED": "Team role changed", "MEMBER_REMOVED": "Team member removed",
 }
 

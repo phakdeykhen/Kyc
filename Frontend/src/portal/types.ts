@@ -109,3 +109,29 @@ export interface Paged<T> {
   pages: number;
   items: T[];
 }
+
+export interface GoLiveCheck { code: string; label: string; required: boolean; value: number | null; passed: boolean }
+export interface GoLiveReadiness { checks: GoLiveCheck[]; ready: boolean }
+export type ProductionStatus = "NOT_REQUESTED" | "SUBMITTED" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "SUSPENDED";
+export interface GoLiveRequest {
+  id: string;
+  status: "SUBMITTED" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "SUSPENDED";
+  production_use_case: string;
+  estimated_monthly_volume: number;
+  integration_status: "IN_PROGRESS" | "COMPLETE";
+  security_contact_name: string;
+  security_contact_email: string;
+  company_profile: { company_name?: string; country?: string; website?: string | null; production_website?: string | null };
+  readiness: GoLiveReadiness;
+  compliance: Record<string, boolean>;
+  submitted_at: string;
+  reviewed_at: string | null;
+  decision_note: string | null;
+  partner?: Partner;
+}
+export interface GoLiveOverview {
+  production_status: ProductionStatus;
+  readiness: GoLiveReadiness;
+  can_submit: boolean;
+  request: GoLiveRequest | null;
+}

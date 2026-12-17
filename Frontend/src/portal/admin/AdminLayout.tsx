@@ -1,15 +1,42 @@
 import { useCallback, useEffect, useState } from "react";
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Bell, Building2, ClipboardList, LogOut, ScanFace } from "lucide-react";
+import { ChevronDown, LogOut } from "lucide-react";
 import { get, post } from "../api";
 import { PortalFrame, ThemeToggle } from "../components/PortalLayout";
 import { Spinner } from "../components/ui";
-import { ADMIN_NAV } from "./adminNav";
+import { ADMIN_NAV, adminGroupFor, type AdminNavGroup } from "./adminNav";
 import { KycBadge, KycMark } from "../components/KycMark";
 
 export interface AdminMe { id: string; email: string; full_name: string; two_factor_enabled: boolean }
 
-const ICONS: Record<string, React.ReactNode> = { applications: <ClipboardList size={18} strokeWidth={2.25} />, partners: <Building2 size={18} strokeWidth={2.25} />, sessions: <ScanFace size={18} strokeWidth={2.25} />, notifications: <Bell size={18} strokeWidth={2.25} /> };
+/** One sidebar group: a single page is a plain link, several pages fold under a header. */
+function NavGroup({ group, open, onToggle, unread }: { group: AdminNavGroup; open: boolean; onToggle: () => void; unread: number }) {
+  const Icon = group.icon;
+  const icon = <span className={`p-nav-icon tone-${group.tone}`}><Icon size={18} strokeWidth={2.25} /></span>;
+  const badge = (show: boolean) => show && unread > 0 && <span className="p-badge warning" style={{ marginLeft: "auto" }}>{unread}</span>;
+  if (group.items.length === 1) {
+    const item = group.items[0];
+    return <NavLink to={item.to} end className={({ isActive }) => `p-nav-link ${isActive ? "active" : ""}`}>{icon}<span className="p-nav-label">{item.label}</span></NavLink>;
+  }
+  const hasInbox = group.items.some((item) => item.page === "inbox");
+  return (
+    <div className={`p-nav-group ${open ? "open" : ""}`}>
+      <button type="button" className="p-nav-link p-nav-group-head" aria-expanded={open} onClick={onToggle}>
+        {icon}<span className="p-nav-label">{group.label}</span>{!open && badge(hasInbox)}<ChevronDown size={16} className="p-nav-chevron" />
+      </button>
+      {open && (
+        <div className="p-nav-sub">
+          {group.items.map((item) => (
+            <NavLink key={item.to} to={item.to} end className={({ isActive }) => `p-nav-sublink ${isActive ? "active" : ""} ${item.page ? "" : "planned"}`}>
+              <span className="p-nav-label">{item.label}</span>
+              {item.page ? badge(item.page === "inbox") : <span className="p-nav-soon">Soon</span>}
+            </NavLink>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Superadmin console shell. Uses its own session cookie; partner sessions never reach it. */
 export default function AdminLayout() {
@@ -18,6 +45,14 @@ export default function AdminLayout() {
   const [unread, setUnread] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
+  const activeGroup = adminGroupFor(location.pathname)?.id;
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set(activeGroup ? [activeGroup] : []));
+  useEffect(() => { if (activeGroup) setOpenGroups((current) => current.has(activeGroup) ? current : new Set(current).add(activeGroup)); }, [activeGroup]);
+  const toggle = (id: string) => setOpenGroups((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   const load = useCallback(async () => {
     try {
@@ -40,13 +75,7 @@ export default function AdminLayout() {
         <aside className="p-sidebar" aria-label="Superadmin navigation">
           <div className="p-sidebar-head"><span className="p-brand-mark"><KycBadge height={32} title="KYC" /><KycMark size={34} title="KYC" /></span><span className="p-brand">Platform<small>Superadmin</small></span></div>
           <nav className="p-nav">
-            <div className="p-nav-section">Partners</div>
-            {ADMIN_NAV.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.to === "/admin"} className={({ isActive }) => `p-nav-link ${isActive ? "active" : ""}`}>
-                <span className={`p-nav-icon tone-${item.tone}`}>{ICONS[item.icon]}</span><span className="p-nav-label">{item.label}</span>
-                {item.icon === "notifications" && unread > 0 && <span className="p-badge warning" style={{ marginLeft: "auto" }}>{unread}</span>}
-              </NavLink>
-            ))}
+            {ADMIN_NAV.map((group) => <NavGroup key={group.id} group={group} open={openGroups.has(group.id)} onToggle={() => toggle(group.id)} unread={unread} />)}
           </nav>
         </aside>
         <div className="p-main">

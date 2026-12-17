@@ -16,6 +16,10 @@ PERMISSIONS = {
     "logs:read": "Search API request logs.",
     "usage:read": "View usage and quotas.",
     "golive:manage": "Submit the production access (Go Live) application.",
+    "applications:read": "View applications, their workflows, callback URLs and credentials (never secrets).",
+    "applications:manage": "Create and change applications, callback URLs, enabled workflows and credentials.",
+    "verifications:read": "View verification sessions, their status, checks and failure reasons (identity data masked).",
+    "verifications:report": "See identity data in verifications and download verification reports.",
     "billing:read": "View plan, invoices and payment history.",
     "billing:manage": "Change the billing plan.",
     "team:read": "View team members.",
@@ -23,12 +27,13 @@ PERMISSIONS = {
     "settings:manage": "Change company profile, security settings and IP allow-list.",
 }
 
-_READ = {"dashboard:read", "keys:read", "webhooks:read", "logs:read", "usage:read", "team:read"}
+_READ = {"dashboard:read", "keys:read", "webhooks:read", "logs:read", "usage:read", "team:read",
+         "applications:read", "verifications:read"}
 ROLES = {
     "OWNER": ("Partner Owner", "Full access, including production keys, billing and team.", frozenset(PERMISSIONS)),
     "ADMIN": ("Partner Admin", "Full access except changing the billing plan.", frozenset(PERMISSIONS) - {"billing:manage"}),
     "DEVELOPER": ("Developer", "Builds the integration in the sandbox: keys, webhooks, playground, logs.",
-                  frozenset(_READ | {"keys:manage", "webhooks:manage", "playground:run"})),
+                  frozenset(_READ | {"keys:manage", "webhooks:manage", "playground:run", "applications:manage"})),
     "VIEWER": ("Viewer", "Read-only access to the dashboard, logs, usage and configuration.", frozenset(_READ)),
     "BILLING": ("Billing Manager", "Plans, invoices, payment history and usage.",
                 frozenset({"dashboard:read", "usage:read", "billing:read", "billing:manage", "team:read"})),

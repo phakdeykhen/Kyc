@@ -103,6 +103,20 @@
 .p-nav-link svg { flex: none; }
 .p-sidebar.collapsed .p-nav-link { width: 52px; padding: 0 6px; }
 
+/* Collapsible groups (superadmin console): header row, then indented sub-links. */
+.p-nav-group-head { width: 100%; background: none; border: 0; cursor: pointer; font: inherit; text-align: left; }
+.p-nav-chevron { margin-left: auto; color: var(--p-faint); transition: transform 0.15s; }
+.p-nav-group.open .p-nav-chevron { transform: rotate(180deg); }
+.p-nav-sub { display: flex; flex-direction: column; gap: 2px; margin: 0 0 8px 52px; padding-left: 10px; border-left: 1px solid var(--p-border); }
+.p-nav-sublink {
+  display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; border-radius: 999px;
+  color: var(--p-muted) !important; font-size: 13.5px; text-decoration: none !important; white-space: nowrap;
+}
+.p-nav-sublink:hover { background: var(--p-raised); color: var(--p-text) !important; }
+.p-nav-sublink.active { background: var(--p-nav-active-bg); color: var(--p-nav-active-fg) !important; font-weight: 500; }
+.p-nav-sublink.planned:not(.active) { color: var(--p-faint) !important; }
+.p-nav-soon { margin-left: auto; font-size: 10.5px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--p-faint); }
+
 .portal { --p-nav-active-bg: #004a77; --p-nav-active-fg: #c2e7ff; }
 .portal.theme-light { --p-nav-active-bg: #d3e3fd; --p-nav-active-fg: #041e49; }
 /* Dark theme: pastel chip, dark glyph. Light theme: soft tint, saturated glyph. */

@@ -45,7 +45,7 @@ export function Spinner() {
 }
 
 const TONES: Record<string, string> = {
-  ACTIVE: "success", APPROVED: "success", PASS: "success", DELIVERED: "success", COMPLETED: "success", PAID: "success", VERIFIED: "success",
+  ACTIVE: "success", APPROVED: "success", READY: "success", NOT_READY: "warning", PASS: "success", DELIVERED: "success", COMPLETED: "success", PAID: "success", VERIFIED: "success",
   PENDING: "warning", MANUAL_REVIEW: "warning", SUBMITTED: "warning", UNDER_REVIEW: "warning", REVIEW: "warning", ISSUED: "warning", INVITED: "warning", DRAFT: "accent",
   REJECTED: "danger", SUSPENDED: "danger", FAIL: "danger", FAILED: "danger", REVOKED: "danger", ABANDONED: "danger", EXPIRED: "danger", DISABLED: "danger", VOID: "danger",
 };

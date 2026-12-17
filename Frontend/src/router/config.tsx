@@ -28,13 +28,14 @@ import PartnerPlayground from "../portal/pages/PlaygroundPage";
 import PartnerWebhooks from "../portal/pages/WebhooksPage";
 import PartnerLogs from "../portal/pages/LogsPage";
 import PartnerUsage from "../portal/pages/UsagePage";
+import PartnerGoLive from "../portal/pages/GoLivePage";
+import PartnerApplications from "../portal/pages/ApplicationsPage";
+import PartnerVerifications from "../portal/pages/VerificationsPage";
 import AdminLayout from "../portal/admin/AdminLayout";
 import AdminLogin from "../portal/admin/AdminLoginPage";
-import AdminApplications from "../portal/admin/AdminApplicationsPage";
-import AdminPartners from "../portal/admin/AdminPartnersPage";
 import AdminPartner from "../portal/admin/AdminPartnerPage";
-import AdminNotifications from "../portal/admin/AdminNotificationsPage";
-import AdminSessions from "../portal/admin/AdminSessionsPage";
+import AdminEntry from "../portal/admin/AdminEntry";
+import { ADMIN_ITEMS, ADMIN_REDIRECTS } from "../portal/admin/adminNav";
 
 // Routes are grouped by who uses them, because each group holds a different credential:
 //   staff (reviewer token, signed in at /signin)   /console, /review, /sessions, /developers, /verify/new
@@ -81,17 +82,19 @@ const routes: RouteObject[] = [
           { path: "/partner/webhooks", element: <PartnerWebhooks /> },
           { path: "/partner/logs", element: <PartnerLogs /> },
           { path: "/partner/usage", element: <PartnerUsage /> },
+          { path: "/partner/go-live", element: <PartnerGoLive /> },
+          { path: "/partner/applications", element: <PartnerApplications /> },
+          { path: "/partner/verifications", element: <PartnerVerifications /> },
         ],
       },
       { path: "/admin/login", element: <AdminLogin /> },
       {
         element: <AdminLayout />,
         children: [
-          { path: "/admin", element: <AdminApplications /> },
-          { path: "/admin/partners", element: <AdminPartners /> },
+          // Every menu entry gets a route: built pages by key, the rest the "not available yet" page.
+          ...ADMIN_ITEMS.map((item) => ({ path: item.to, element: <AdminEntry key={item.to} page={item.page} /> })),
           { path: "/admin/partners/:partnerId", element: <AdminPartner /> },
-          { path: "/admin/sessions", element: <AdminSessions /> },
-          { path: "/admin/notifications", element: <AdminNotifications /> },
+          ...Object.entries(ADMIN_REDIRECTS).map(([from, to]) => ({ path: from, element: <Navigate to={to} replace /> })),
         ],
       },
     ],

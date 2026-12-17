@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
-  BookOpen, ClipboardCheck, CreditCard, FlaskConical, Gauge, KeyRound, LayoutDashboard, Rocket, ScrollText, Settings, Users, Webhook,
+  AppWindow, BookOpen, ClipboardCheck, CreditCard, FlaskConical, Gauge, KeyRound, LayoutDashboard, Rocket, ScrollText, Settings, ShieldCheck, Users, Webhook,
 } from "lucide-react";
 
 /** Colour of the round icon chip, Google Account style. Styles live in portal.css (.tone-*). */
@@ -12,6 +12,10 @@ export const NAV: { section: string; items: NavItem[] }[] = [
   { section: "Overview", items: [
     { to: "/partner", label: "Dashboard", icon: LayoutDashboard, tone: "blue", permission: "dashboard:read" },
     { to: "/partner/application", label: "Application status", icon: ClipboardCheck, tone: "green" },
+  ] },
+  { section: "Verification", items: [
+    { to: "/partner/applications", label: "Applications", icon: AppWindow, tone: "indigo", permission: "applications:read", activeOnly: true },
+    { to: "/partner/verifications", label: "Verifications", icon: ShieldCheck, tone: "green", permission: "verifications:read", activeOnly: true },
   ] },
   { section: "Developers", items: [
     { to: "/partner/api-keys", label: "API keys", icon: KeyRound, tone: "yellow", permission: "keys:read", activeOnly: true },
@@ -34,5 +38,6 @@ export const NAV: { section: string; items: NavItem[] }[] = [
 /** Portal pages that exist in this build; navigation entries without a page are hidden. */
 export const AVAILABLE_ROUTES = new Set<string>([
   "/partner", "/partner/application", "/partner/settings", "/partner/api-keys", "/partner/docs", "/partner/playground",
-  "/partner/webhooks", "/partner/logs", "/partner/usage",
+  "/partner/webhooks", "/partner/logs", "/partner/usage", "/partner/go-live",
+  "/partner/applications", "/partner/verifications",
 ]);

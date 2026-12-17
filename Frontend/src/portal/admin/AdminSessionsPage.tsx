@@ -76,10 +76,11 @@ function Progress({ status, level }: { status: string; level: string }) {
   );
 }
 
-export default function AdminSessionsPage() {
+/** `status` preselects the filter: the manual review queue is this page opened on MANUAL_REVIEW. */
+export default function AdminSessionsPage({ status: initialStatus = "" }: { status?: string }) {
   const [params, setParams] = useSearchParams();
   const partnerId = params.get("partner") ?? "";
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(initialStatus);
   const [environment, setEnvironment] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<AdminSession | null>(null);
