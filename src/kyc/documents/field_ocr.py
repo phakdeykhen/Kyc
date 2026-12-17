@@ -182,6 +182,7 @@ def _read_rows(ocr, image: Image.Image, adapter, lines: list[OCRLine]) -> list[O
     languages = ocr.available_languages()
     jobs = []
     regions: dict[str, list[Box]] = {}
+    crops: dict[tuple[str, int], Image.Image] = {}
     for name in adapter.layout.khmer_field_regions:
         for index, row in enumerate(assigned.get(name, ())):
             start = card_rows.value_start(row, adapter.layout.value_starts.get(name, zone[0])) if index == 0 \
@@ -191,7 +192,9 @@ def _read_rows(ocr, image: Image.Image, adapter, lines: list[OCRLine]) -> list[O
                 continue
             position = len(regions.setdefault(name, []))
             regions[name].append(box)
-            for variant, source in preprocessing_variants(card_rows.isolate(image, row, box)):
+            isolated = card_rows.isolate(image, row, box)
+            crops[(name, position)] = isolated
+            for variant, source in preprocessing_variants(isolated):
                 for model, mode in _passes(name, languages):
                     jobs.append((name, position, f"{variant}/{model[0].replace('/', '_')}/psm{mode}", source, model, mode))
 
@@ -205,10 +208,12 @@ def _read_rows(ocr, image: Image.Image, adapter, lines: list[OCRLine]) -> list[O
 
     with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as pool:
         results = list(pool.map(run, jobs))
+    neural = _line_model_reads(ocr, crops)
     tagged = []
     for name, boxes in regions.items():
-        parts = [vote_field(name, [(label, text, confidence) for field, index, label, text, confidence in results
-                                   if field == name and index == position], box)
+        parts = [combine_line_model(vote_field(name, [(label, text, confidence) for field, index, label, text, confidence
+                                                      in results if field == name and index == position], box),
+                                    neural.get((name, position)), position)
                  for position, box in enumerate(boxes)]
         found = [part for part in parts if part.text]
         if not found:
@@ -226,6 +231,49 @@ def _read_rows(ocr, image: Image.Image, adapter, lines: list[OCRLine]) -> list[O
 
 
 DATE_ROWS = {"date_of_birth": 1, "validity": 2}  # row -> number of dates printed on it
+
+# On real card rows the neural line model (kyc.ocr.khmer_line_model) was right every time it scored
+# at least this; its misreads (a wrong vowel in a name) scored below it.
+LINE_MODEL_TRUSTED = 0.90
+
+
+def _line_model_reads(ocr, crops: dict) -> dict:
+    """{key: (text, score)} from the optional neural line model; {} when it is not configured."""
+    model = getattr(ocr, "line_model", None)
+    if model is None or not crops:
+        return {}
+    keys = list(crops)
+    try:
+        return dict(zip(keys, model.recognize([crops[key] for key in keys])))
+    except Exception:  # noqa: BLE001 - the second reader is optional; Tesseract's reading stands
+        return {}
+
+
+def combine_line_model(voted: OCRLine, neural: tuple[str, float] | None, position: int = 0) -> OCRLine:
+    """Join the Tesseract vote for one row with the neural model's reading of the same crop.
+
+    Agreement raises confidence. A confident neural reading (>= LINE_MODEL_TRUSTED) wins a
+    disagreement but stays below auto-accept confidence; a less confident one only votes."""
+    if neural is None:
+        return voted
+    text = _strip_label(neural[0] if position == 0 else " " + neural[0])
+    value = khmer.khmer_text(text).value
+    if not value:
+        return voted
+    score = neural[1]
+    raw = (voted.raw_text or "") + f"\n[line_model {score:.3f}] {neural[0]}"
+    notes = [note for note in voted.notes if note != "KHMER_FIELD_NOT_DETECTED"]
+    tesseract = khmer.khmer_text(voted.text).value if voted.text else None
+    if tesseract and "".join(tesseract.split()) == "".join(value.split()):
+        notes = [note for note in notes if note != "FIELD_UNCERTAIN"] + ["KHMER_READERS_AGREED"]
+        return voted.model_copy(update={"confidence": round(max(voted.confidence, min(0.95, score)), 3),
+                                        "notes": tuple(notes), "raw_text": raw})
+    if score >= LINE_MODEL_TRUSTED:
+        notes = [note for note in notes if note not in ("KHMER_MULTIPASS_AGREED", "FIELD_UNCERTAIN")]
+        notes += ["KHMER_LINE_MODEL"] + (["KHMER_READERS_DISAGREE"] if tesseract else [])
+        return voted.model_copy(update={"text": text, "confidence": round(min(0.85, score - 0.05), 3),
+                                        "notes": tuple(notes), "raw_text": raw})
+    return voted.model_copy(update={"raw_text": raw})
 
 
 def _ten_year_validity(issued: str, expires: str) -> bool:
@@ -256,7 +304,14 @@ def _read_date_rows(ocr, image: Image.Image, assigned: dict, languages: set[str]
         if box is None:
             continue
         readings = []
-        for variant, source in preprocessing_variants(card_rows.isolate(image, rows[0], box))[:5]:
+        isolated = card_rows.isolate(image, rows[0], box)
+        neural = _line_model_reads(ocr, {(name, 0): isolated}).get((name, 0))
+        if neural and neural[1] >= LINE_MODEL_TRUSTED:
+            # A confident neural read counts as three passes: on real cards it read dates Tesseract's passes split on.
+            readings += [(f"line_model/{index}", neural[0]) for index in range(3)]
+        elif neural:
+            readings.append(("line_model", neural[0]))
+        for variant, source in preprocessing_variants(isolated)[:5]:
             for model in models:
                 text = " ".join(line.text for line in ocr.read_region(source, (0.0, 0.0, 1.0, 1.0), model, mode=7))
                 readings.append((variant, text))

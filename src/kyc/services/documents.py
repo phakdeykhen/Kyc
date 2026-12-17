@@ -236,7 +236,9 @@ class DocumentProcessor:
         document.classification_confidence = confidence
         document.side_classification = {side: {"side": item.document_side, "capture_side": capture_sides[side], "confidence": item.confidence,
                                                "document_located": located[side]} for side, item in classifications.items()}
-        document.extraction_version = f"{adapter.version}; {self.ocr.engine_version}"
+        line_model = getattr(self.ocr, "line_model", None)
+        document.extraction_version = f"{adapter.version}; {self.ocr.engine_version}" + \
+            (f"; {line_model.version}" if line_model is not None else "")
         document.processed_at = datetime.now(timezone.utc)
         if extracted.document_number:
             document.document_number_hmac = self.cipher.lookup_hash(extracted.document_number, adapter.document_type.value)

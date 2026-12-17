@@ -46,7 +46,42 @@ def read_mrz_lines(ocr, image: Image.Image, region: tuple[float, float, float, f
             except OCRUnavailable:
                 pass
     reread = _composite_reread(ocr, image, tagged)
-    return tagged + ([reread] if reread else [])
+    return tagged + ([reread] if reread else []) + _line_model_lines(ocr, image, tagged)
+
+
+def _line_model_lines(ocr, image: Image.Image, tagged: list[OCRLine]) -> list[OCRLine]:
+    """An independent second reading of each MRZ line by the neural line model, when one is configured.
+
+    Lines are located from the Tesseract passes (their boxes, grouped by height on the card) and
+    tagged MRZ_LINE_MODEL; the adapter compares the two readers' parsed MRZs."""
+    model = getattr(ocr, "line_model", None)
+    if model is None or not tagged:
+        return []
+    rows: list[list[OCRLine]] = []
+    for line in sorted(tagged, key=lambda item: (item.bbox[1] + item.bbox[3]) / 2):
+        middle, height = (line.bbox[1] + line.bbox[3]) / 2, line.bbox[3] - line.bbox[1]
+        if rows and abs(middle - sum((item.bbox[1] + item.bbox[3]) / 2 for item in rows[-1]) / len(rows[-1])) < height / 2:
+            rows[-1].append(line)
+        else:
+            rows.append([line])
+    width, height = image.size
+    crops, boxes = [], []
+    # TD1 has three lines: keep the three rows most passes found (stray reads form thin rows), top to bottom.
+    rows = sorted(sorted(rows, key=len, reverse=True)[:3], key=lambda row: row[0].bbox[1])
+    for row in rows:
+        x0, y0 = min(item.bbox[0] for item in row), min(item.bbox[1] for item in row)
+        x1, y1 = max(item.bbox[2] for item in row), max(item.bbox[3] for item in row)
+        pad_y, pad_x = (y1 - y0) * 0.16, (y1 - y0) * 0.10
+        box = (max(0.0, x0 - pad_x), max(0.0, y0 - pad_y), min(1.0, x1 + pad_x), min(1.0, y1 + pad_y))
+        crops.append(image.crop((round(box[0] * width), round(box[1] * height),
+                                 round(box[2] * width), round(box[3] * height))))
+        boxes.append(tuple(round(value, 4) for value in box))
+    try:
+        reads = model.recognize(crops)
+    except Exception:  # noqa: BLE001 - the second reader is optional
+        return []
+    return [OCRLine(text=clean_line(text), confidence=score, bbox=box, notes=("MRZ_PASS", "MRZ_LINE_MODEL"))
+            for (text, score), box in zip(reads, boxes) if len(clean_line(text)) >= 20]
 
 
 def _read_band(ocr, band: Image.Image, region, seen: set[str], extra: tuple[str, ...]) -> list[OCRLine]:

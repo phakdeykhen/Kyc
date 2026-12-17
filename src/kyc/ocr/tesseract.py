@@ -24,6 +24,9 @@ class OCRUnavailable(RuntimeError):
 
 
 class TesseractOCREngine:
+    # Optional neural Khmer line recognizer (kyc.ocr.khmer_line_model), a second reader of card rows and MRZ.
+    line_model = None
+
     def __init__(self, command: str = "tesseract", timeout_seconds: float = 20.0, page_segmentation_mode: int = 6,
                  tessdata_dir: str | None = None):
         self.command = command

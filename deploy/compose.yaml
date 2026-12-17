@@ -54,6 +54,9 @@ services:
       FACE_MODELS_DIR: /var/lib/kyc/models
       # The pinned tessdata_best khm/eng models used locally, not Debian's packaged models.
       OCR_TESSDATA_DIR: /var/lib/kyc/models/tessdata-best
+      # anaksor Khmer line model, a second reader of card rows and the MRZ (scripts/download_khmer_line_model.py).
+      # Without the folder, documents are read by Tesseract alone.
+      OCR_KHMER_LINE_MODEL_DIR: /var/lib/kyc/models/khmer-line
       OCR_TIMEOUT_SECONDS: "40"
       # Only the web container can reach the API; the public edge overwrites X-Forwarded-For.
       FORWARDED_ALLOW_IPS: "*"

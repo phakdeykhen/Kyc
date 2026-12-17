@@ -40,6 +40,7 @@ from kyc.nfc.trust import CSCATrustStore
 from kyc.risk.policy import RiskPolicy
 from kyc.services.fraud import FraudAnalyzer
 from kyc.services.risk import SessionAssessor
+from kyc.ocr.khmer_line_model import load_khmer_line_model
 from kyc.ocr.tesseract import TesseractOCREngine
 from kyc.services.documents import DocumentProcessor
 from kyc.storage.captures import LocalEncryptedCaptureStore, parse_keyring
@@ -151,6 +152,7 @@ def build_field_cipher(settings: Settings) -> FieldCipher | None:
 
 def build_document_processor(settings: Settings, factory, store, cipher) -> DocumentProcessor:
     ocr = TesseractOCREngine(settings.tesseract_cmd, settings.ocr_timeout_seconds, tessdata_dir=settings.ocr_tessdata_dir)
+    ocr.line_model = load_khmer_line_model(settings.ocr_khmer_line_model_dir)
     languages = tuple(item.strip() for item in settings.ocr_languages.split(",") if item.strip())
     processor = DocumentProcessor(factory, store, cipher, ocr, languages, settings.max_capture_pixels)
     processor.trust_store = TrustStore.load(settings.barcode_trust_store)

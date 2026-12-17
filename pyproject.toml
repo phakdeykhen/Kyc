@@ -26,6 +26,7 @@ dependencies = [
   "zxing-cpp>=2.3,<4",
   "asn1crypto>=1.5,<2",
   "opencv-python-headless>=4.10,<5",
+  "onnxruntime>=1.32,<2",  # anaksor Khmer line model (OCR_KHMER_LINE_MODEL_DIR)
 ]
 
 [tool.setuptools.packages.find]

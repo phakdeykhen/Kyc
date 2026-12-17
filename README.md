@@ -248,6 +248,7 @@ selfie processing unavailable (HTTP 503).
 | `PII_ENCRYPTION_KEYS` | Keyring for extracted identity fields (same format as capture keys); separate from capture keys |
 | `PII_HMAC_KEY` | base64 32-byte key for document-number lookup hashes; set together with `PII_ENCRYPTION_KEYS` |
 | `TESSERACT_CMD`, `OCR_LANGUAGES`, `OCR_TIMEOUT_SECONDS` | OCR engine; defaults `tesseract`, `khm,eng`, 20 s |
+| `OCR_KHMER_LINE_MODEL_DIR` | Optional folder with the pinned anaksor-ocr Khmer line model (`scripts/download_khmer_line_model.py`, Apache-2.0). It reads ID-card rows and the MRZ as a second reader; MRZ readings that disagree go to review. Unset: Tesseract only |
 | `DOCUMENT_PROCESSING_MODE` | `inline` (after the last side is accepted) or `deferred` (worker script) |
 | `BIOMETRIC_ENCRYPTION_KEYS` | Independent AES-256-GCM keyring for face templates; same versioned format as capture keys |
 | `FACE_MODELS_DIR` | Local pinned YuNet/SFace ONNX models; default `var/models` |

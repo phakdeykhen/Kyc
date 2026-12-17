@@ -54,6 +54,12 @@ PLACE_RELIEVED_FLAGS = {"FIELD_UNCERTAIN", "OCR_NOISE_DETECTED", "KHMER_ORDERING
 CANONICAL = set(IdentityDocument.model_fields) - {"fields"}
 
 
+def mrz_identity(parsed) -> tuple:
+    """The data an MRZ asserts; two readings agree when these are equal."""
+    return (parsed.document_number, parsed.date_of_birth, parsed.expiry_date, parsed.sex,
+            parsed.nationality, parsed.surname, parsed.given_names)
+
+
 def mrz_candidates(lines: list[OCRLine]) -> list[OCRLine]:
     """Keep both OCR passes: a constrained pass can be less legible than the visual pass."""
     return sorted((line for line in lines if "MRZ_PASS" in line.notes
@@ -411,6 +417,17 @@ class KhmerLabelAdapter:
         # the assembler picks the combination whose check digits validate.
         mrz_lines = mrz_candidates(pool)
         parsed = mrz_parser.read([line.text for line in mrz_lines]) if mrz_lines else None
+        readers_disagree = False
+        neural_lines = [line for line in mrz_lines if "MRZ_LINE_MODEL" in line.notes]
+        if neural_lines:
+            # Two independent readers. Check digits alone can be satisfied by a misread (a real card's
+            # expiry 2026-08-14 read as 2036-08-25 with every check digit valid), so they must also agree.
+            tesseract = mrz_parser.read([line.text for line in mrz_lines if "MRZ_LINE_MODEL" not in line.notes])
+            neural = mrz_parser.read([line.text for line in neural_lines])
+            if tesseract and neural and tesseract.mrz_valid and neural.mrz_valid \
+                    and mrz_identity(tesseract) != mrz_identity(neural):
+                readers_disagree = True
+                parsed, mrz_lines = neural, neural_lines  # the line model was the more accurate reader
         mrz_text = "\n".join(parsed.lines) if parsed else ("\n".join(line.text.replace(" ", "") for line in mrz_lines) or None)
         if mrz_lines:
             # When every check digit validates they verify the reading better than the OCR engine's own score
@@ -423,6 +440,11 @@ class KhmerLabelAdapter:
                     flags += ("MRZ_FIELDS_VERIFIED",)  # number, birth and expiry each match their check digit
                 if any("MRZ_COMPOSITE_REREAD" in line.notes for line in mrz_lines if clean_mrz(line.text) in parsed.lines):
                     flags += ("MRZ_COMPOSITE_REREAD",)  # the composite digit came from a single-glyph re-read
+                if readers_disagree:
+                    flags += ("MRZ_READERS_DISAGREE",)
+                elif any("MRZ_LINE_MODEL" in line.notes for line in mrz_lines) and \
+                        any("MRZ_LINE_MODEL" not in line.notes for line in mrz_lines):
+                    flags += ("MRZ_READERS_COMPARED",)
             used = []
             for assembled in parsed.lines if parsed else ():
                 matching = [line for line in mrz_lines if clean_mrz(line.text) == assembled
@@ -627,6 +649,10 @@ class KhmerLabelAdapter:
 
     def _mrz_checks(self, document: IdentityDocument, today: date | None = None) -> list[CheckEvidence]:
         mrz = self.parse_mrz(document.mrz or "", today)
+        mrz_field = next((item for item in document.fields if item.field == "mrz"), None)
+        if mrz_field is not None and "MRZ_READERS_DISAGREE" in mrz_field.flags:
+            reasons = tuple(reason for reason in mrz.reason_codes if reason != "MRZ_CHECK_DIGITS_VALID")
+            mrz = replace(mrz, result=CheckResult.REVIEW, reason_codes=reasons + ("MRZ_READERS_DISAGREE",))
         checks = [mrz]
         # Registry adapters are reused between sessions. Compare this document's MRZ,
         # never a previous extraction cached on the adapter instance.

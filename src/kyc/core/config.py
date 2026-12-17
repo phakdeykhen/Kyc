@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     tesseract_cmd: str = "tesseract"
     ocr_languages: str = "khm,eng"
     ocr_tessdata_dir: str | None = None
+    # Folder with the pinned anaksor Khmer line model (khmer_rec_svtrv2_v4.onnx + dict); unset = Tesseract only.
+    ocr_khmer_line_model_dir: str | None = None
     ocr_timeout_seconds: float = Field(default=20.0, ge=1, le=120)
     document_processing_mode: Literal["inline", "deferred"] = "inline"
     # Phase 7: JSON file of key id → PEM public key for signed barcode payloads (JWS). None → nothing verifiable.
