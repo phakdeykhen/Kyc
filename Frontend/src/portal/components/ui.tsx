@@ -46,7 +46,9 @@ export function Spinner() {
 
 const TONES: Record<string, string> = {
   ACTIVE: "success", APPROVED: "success", OK: "success", UP: "success", CURRENT: "success", SIGNED_IN: "success", ADMIN_SIGNED_IN: "success",
-  WARNING: "warning", LOGIN_FAILED: "warning", REVIEW_OR_PASS: "warning", FAIL_OR_REVIEW: "warning", NOT_CONFIGURED: "warning",
+  WARNING: "warning", LOGIN_FAILED: "warning", OPEN: "warning", INVESTIGATING: "warning", MEDIUM: "warning", DEGRADED: "warning", CUSTOMIZED: "accent", CONTAINED: "accent", INFO: "accent",
+  CRITICAL: "danger", HIGH: "danger", OUTAGE: "danger", RESOLVED: "success",
+  CREATED: "accent", IN_PROGRESS: "accent", NOT_DECIDED: "", CANCELLED: "", TECHNICAL_ERROR: "danger", REVIEW_OR_PASS: "warning", FAIL_OR_REVIEW: "warning", NOT_CONFIGURED: "warning",
   LIMIT_REACHED: "danger", DOWN: "danger", LOCKED: "danger", ACCOUNT_LOCKED: "danger", API_KEY_REVOKED_BY_ADMIN: "danger", PARTNER_SUSPENDED: "danger", READY: "success", NOT_READY: "warning", PASS: "success", DELIVERED: "success", COMPLETED: "success", PAID: "success", VERIFIED: "success",
   PENDING: "warning", MANUAL_REVIEW: "warning", SUBMITTED: "warning", UNDER_REVIEW: "warning", REVIEW: "warning", ISSUED: "warning", INVITED: "warning", DRAFT: "accent",
   REJECTED: "danger", SUSPENDED: "danger", FAIL: "danger", FAILED: "danger", REVOKED: "danger", ABANDONED: "danger", EXPIRED: "danger", DISABLED: "danger", VOID: "danger",

@@ -31,6 +31,13 @@ const blank: Draft = {
   name: "", display_name: "", color: "#164e63", return_urls: "",
   workflows: [{ key: "onboarding", country: "KH", expected_document_type: "KH_NATIONAL_ID", verification_level: "DOCUMENT_FACE_LIVENESS" }],
 };
+const EXAMPLE: Draft = {
+  name: "OPS Wallet app", display_name: "OPS Wallet", color: "#164e63", return_urls: "https://wallet.example.com/kyc/done",
+  workflows: [
+    { key: "onboarding", country: "KH", expected_document_type: "KH_NATIONAL_ID", verification_level: "DOCUMENT_FACE_LIVENESS" },
+    { key: "passport", country: "KH", expected_document_type: "KH_PASSPORT", verification_level: "DOCUMENT_FACE_LIVENESS" },
+  ],
+};
 const toDraft = (app: Application): Draft => ({
   name: app.name, display_name: app.branding.display_name, color: app.branding.color ?? "#164e63", return_urls: app.return_urls.join("\n"),
   workflows: Object.entries(app.workflows).map(([key, value]) => ({ key, ...value })),
@@ -68,25 +75,48 @@ function ApplicationForm({ initial, environment, onSaved, onClose, id }: {
     <Modal wide title={id ? "Edit application" : "New application"} onClose={onClose}
       footer={<><button className="p-btn" onClick={onClose}>Cancel</button><button className="p-btn primary" disabled={!valid || saving} onClick={save}>{saving ? "Saving…" : "Save"}</button></>}>
       <ErrorAlert error={error} />
+      {!id && (
+        <Alert tone="info" title="What is an application?">
+          One application = one product of yours that checks people's ID, for example your mobile wallet app.
+          <div style={{ marginTop: 8 }}><button className="p-btn small" onClick={() => setDraft(EXAMPLE)}>Fill with an example</button></div>
+        </Alert>
+      )}
       <div className="p-stack">
-        <Field label="Application name" required><input className="p-input" maxLength={120} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></Field>
-        <Field label="Name shown to people verifying" hint="Shown on the hosted verification page."><input className="p-input" maxLength={120} value={draft.display_name} onChange={(event) => setDraft({ ...draft, display_name: event.target.value })} /></Field>
-        <Field label="Brand colour"><input className="p-input" type="color" value={draft.color} onChange={(event) => setDraft({ ...draft, color: event.target.value })} /></Field>
-        <Field label="Callback URLs" required hint="HTTPS addresses people return to after verifying, one per line. Your backend passes one of these as return_url.">
-          <textarea className="p-input" rows={3} value={draft.return_urls} onChange={(event) => setDraft({ ...draft, return_urls: event.target.value })} placeholder="https://app.example.com/kyc/done" />
+        <Field label="Application name" required hint="Only you see this. Example: OPS Wallet app.">
+          <input className="p-input" maxLength={120} value={draft.name} placeholder="OPS Wallet app" onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+        </Field>
+        <Field label="Name shown to your customers" hint="Shown at the top of the ID scan page your customer opens. Example: OPS Wallet.">
+          <input className="p-input" maxLength={120} value={draft.display_name} placeholder="OPS Wallet" onChange={(event) => setDraft({ ...draft, display_name: event.target.value })} />
+        </Field>
+        <Field label="Brand colour" hint="Colour of the buttons on the ID scan page.">
+          <input className="p-input" type="color" value={draft.color} onChange={(event) => setDraft({ ...draft, color: event.target.value })} />
+        </Field>
+        <Field label="Callback URLs" required hint="Where your customer is sent back after the ID scan. Must start with https://. One per line.">
+          <textarea className="p-input" rows={2} value={draft.return_urls} onChange={(event) => setDraft({ ...draft, return_urls: event.target.value })} placeholder="https://wallet.example.com/kyc/done" />
         </Field>
         <div>
           <strong className="p-small">Verification services (workflows)</strong>
+          <p className="p-small p-muted" style={{ margin: "4px 0 0" }}>
+            A workflow says which ID to scan and which checks to run. Your server names the workflow ID when it starts a verification.
+          </p>
           {draft.workflows.map((row, index) => (
-            <div key={index} className="p-filters" style={{ marginTop: 8 }}>
-              <input className="p-input" aria-label="Workflow ID" value={row.key} onChange={(event) => setWorkflow(index, { key: event.target.value })} placeholder="workflow ID" style={{ maxWidth: 160 }} />
-              <input className="p-input" aria-label="Country" value={row.country} maxLength={2} onChange={(event) => setWorkflow(index, { country: event.target.value.toUpperCase() })} style={{ maxWidth: 70 }} />
-              <select className="p-select" aria-label="Document" value={row.expected_document_type} onChange={(event) => setWorkflow(index, { expected_document_type: event.target.value })}>
-                {DOCUMENTS.map((value) => <option key={value} value={value}>{documentLabel(value)}</option>)}
-              </select>
-              <select className="p-select" aria-label="Checks" value={row.verification_level} onChange={(event) => setWorkflow(index, { verification_level: event.target.value })}>
-                {Object.entries(LEVELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
+            <div key={index} className="p-workflow-row">
+              <label className="p-small">Workflow ID
+                <input className="p-input" value={row.key} onChange={(event) => setWorkflow(index, { key: event.target.value })} placeholder="onboarding" />
+              </label>
+              <label className="p-small">Country
+                <input className="p-input" value={row.country} maxLength={2} onChange={(event) => setWorkflow(index, { country: event.target.value.toUpperCase() })} placeholder="KH" />
+              </label>
+              <label className="p-small">Document to scan
+                <select className="p-select" value={row.expected_document_type} onChange={(event) => setWorkflow(index, { expected_document_type: event.target.value })}>
+                  {DOCUMENTS.map((value) => <option key={value} value={value}>{documentLabel(value)}</option>)}
+                </select>
+              </label>
+              <label className="p-small">Checks
+                <select className="p-select" value={row.verification_level} onChange={(event) => setWorkflow(index, { verification_level: event.target.value })}>
+                  {Object.entries(LEVELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
               {draft.workflows.length > 1 && <button className="p-btn small" onClick={() => setDraft({ ...draft, workflows: draft.workflows.filter((_, at) => at !== index) })}>Remove</button>}
             </div>
           ))}

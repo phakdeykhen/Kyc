@@ -49,6 +49,7 @@ export default function DashboardPage() {
     <>
       <PageHead title="Dashboard" description={`Last ${data?.period_days ?? 30} days in ${environment === "SANDBOX" ? "the sandbox" : "production"}.`}
         actions={<Link className="p-btn" to="/partner/docs">Read the docs</Link>} />
+      <Notices />
       <ErrorAlert error={error} onRetry={reload} />
       {loading && !data ? <div className="p-card"><Loading rows={5} /></div> : data && stats && (
         <div className="p-stack">
@@ -157,5 +158,22 @@ export default function DashboardPage() {
         </div>
       )}
     </>
+  );
+}
+
+interface Notice { id: string; severity: string; title: string; body: string }
+
+/** Notices from the KYC platform team (maintenance, outages, billing). */
+function Notices() {
+  const notices = useAsync((signal) => get<{ items: Notice[] }>("/api/partner/announcements", {}, signal), []);
+  if (!notices.data?.items.length) return null;
+  return (
+    <div className="p-notices">
+      {notices.data.items.map((item) => (
+        <Alert key={item.id} tone={item.severity === "CRITICAL" ? "danger" : item.severity === "WARNING" ? "warning" : "info"} title={item.title}>
+          <span style={{ whiteSpace: "pre-wrap" }}>{item.body}</span>
+        </Alert>
+      ))}
+    </div>
   );
 }

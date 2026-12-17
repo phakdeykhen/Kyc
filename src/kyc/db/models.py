@@ -93,6 +93,8 @@ class KYCSession(Record, Base):
     client_token_sha256: Mapped[str | None] = mapped_column(sa.String(64))
     # Phase 17: set when the session's personal and biometric data was erased on request.
     erased_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    cancelled_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (
         sa.UniqueConstraint("organization_id", "id", name="uq_kyc_sessions_scope_id"),
         sa.UniqueConstraint("organization_id", "idempotency_key", name="uq_kyc_sessions_idempotency_key"),
@@ -639,6 +641,7 @@ class Application(Record, Base):
     __tablename__ = "applications"
     organization_id: Mapped[UUID] = mapped_column(sa.Uuid, sa.ForeignKey("organizations.id", ondelete="RESTRICT"))
     name: Mapped[str] = mapped_column(sa.String(120))
+    description: Mapped[str | None] = mapped_column(sa.String(1000))
     mode: Mapped[str] = mapped_column(sa.String(16), default="sandbox")
     active: Mapped[bool] = mapped_column(default=True, server_default=sa.true())
     workflows: Mapped[dict] = mapped_column(JSON_VALUE, default=dict)
@@ -651,6 +654,7 @@ class Application(Record, Base):
     profile_fields: Mapped[list] = mapped_column(JSON_VALUE, default=list)
     daily_session_quota: Mapped[int] = mapped_column(default=1000, server_default="1000")
     rate_limit_per_minute: Mapped[int] = mapped_column(default=120, server_default="120")
+    last_activity_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (
         sa.UniqueConstraint("organization_id", "id", name="uq_applications_scope_id"),
         sa.CheckConstraint("mode IN ('sandbox', 'production')", name="application_mode"),
@@ -764,6 +768,59 @@ class WebhookAttempt(Record, Base):
     __table_args__ = (
         sa.ForeignKeyConstraint(["organization_id", "delivery_id"], ["webhook_deliveries.organization_id", "webhook_deliveries.id"], ondelete="CASCADE"),
         sa.Index("ix_webhook_attempts_delivery", "organization_id", "delivery_id", "created_at"),
+    )
+
+
+class VerificationAttempt(SessionArtifact, Base):
+    """Per-attempt history so retries never overwrite previous attempts or outcomes."""
+
+    __tablename__ = "verification_attempts"
+    attempt_number: Mapped[int] = mapped_column(sa.Integer)
+    trigger: Mapped[str] = mapped_column(sa.String(20), default="INITIAL", server_default="INITIAL")
+    status: Mapped[str] = mapped_column(sa.String(24), default="IN_PROGRESS", server_default="IN_PROGRESS")
+    decision: Mapped[str] = mapped_column(sa.String(20), default="NOT_DECIDED", server_default="NOT_DECIDED")
+    ruleset_version: Mapped[str | None] = mapped_column(sa.String(80))
+    parent_session_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    started_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), default=now, server_default=sa.func.now())
+    completed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    notes: Mapped[str | None] = mapped_column(sa.String(500))
+    __table_args__ = artifact_constraints(
+        __tablename__,
+        sa.CheckConstraint("attempt_number >= 1", name="attempt_number_positive"),
+        sa.CheckConstraint("trigger IN ('INITIAL', 'RETRY', 'RECAPTURE')", name="attempt_trigger"),
+        sa.CheckConstraint("status IN ('CREATED', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED', 'CANCELLED', 'TECHNICAL_ERROR')", name="attempt_status"),
+        sa.CheckConstraint("decision IN ('PASS', 'REVIEW', 'FAIL', 'NOT_DECIDED')", name="attempt_decision"),
+        sa.UniqueConstraint("organization_id", "session_id", "attempt_number", name="uq_verification_attempts_number"),
+        sa.Index("ix_verification_attempts_session", "organization_id", "session_id", "attempt_number"),
+    )
+
+
+class VerificationReviewTask(SessionArtifact, Base):
+    """Manual review queue task with assignment and optional second approval for high-risk cases."""
+
+    __tablename__ = "verification_review_tasks"
+    partner_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    status: Mapped[str] = mapped_column(sa.String(32), default="OPEN", server_default="OPEN")
+    priority: Mapped[str] = mapped_column(sa.String(16), default="NORMAL", server_default="NORMAL")
+    requires_second_approval: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
+    assigned_to_admin_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    assigned_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    first_decision: Mapped[str | None] = mapped_column(sa.String(24))
+    first_reason_code: Mapped[str | None] = mapped_column(sa.String(80))
+    first_decided_by: Mapped[str | None] = mapped_column(sa.String(128))
+    first_decided_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    second_decision: Mapped[str | None] = mapped_column(sa.String(24))
+    second_reason_code: Mapped[str | None] = mapped_column(sa.String(80))
+    second_decided_by: Mapped[str | None] = mapped_column(sa.String(128))
+    second_decided_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), default=now, server_default=sa.func.now(), onupdate=now)
+    __table_args__ = artifact_constraints(
+        __tablename__,
+        sa.CheckConstraint("status IN ('OPEN', 'ASSIGNED', 'PENDING_SECOND_APPROVAL', 'APPROVED', 'REJECTED', 'RECAPTURE_REQUESTED')",
+                           name="review_task_status"),
+        sa.CheckConstraint("priority IN ('NORMAL', 'HIGH')", name="review_task_priority"),
+        sa.UniqueConstraint("organization_id", "session_id", name="uq_verification_review_tasks_session"),
+        sa.Index("ix_verification_review_tasks_status", "organization_id", "status", "created_at"),
     )
 
 

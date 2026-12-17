@@ -55,6 +55,7 @@ from kyc.integrations.routes import router as integration_router
 from kyc.integrations.face import router as integration_face_router
 from kyc.partners.admin_routes import router as partner_admin_router
 from kyc.partners.admin_console import router as admin_console_router
+from kyc.partners.admin_operations import partner_router as announcements_router, router as admin_operations_router
 from kyc.partners.workspace_routes import applications_router as partner_applications_router, verifications_router as partner_verifications_router
 from kyc.partners.golive_routes import admin_router as go_live_admin_router, partner_router as go_live_partner_router
 from kyc.partners.insights_routes import router as partner_insights_router
@@ -429,6 +430,8 @@ def create_app(settings: Settings | None = None, database_engine: sa.Engine | No
     application.include_router(partner_applications_router)
     application.include_router(go_live_admin_router)
     application.include_router(admin_console_router)
+    application.include_router(admin_operations_router)
+    application.include_router(announcements_router)
     @application.get("/verify/{session_id}", include_in_schema=False)
     def hosted_verification(session_id: str):
         return FileResponse(CAPTURE_PAGE.parent / "hosted" / "index.html")

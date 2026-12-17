@@ -20,6 +20,7 @@ class KeyCreate(BaseModel):
     expires_in_days: int | None = Field(default=None, ge=1, le=730)
     allowed_cidrs: list[str] | None = Field(default=None, max_length=50)
     rate_limit_per_minute: int | None = Field(default=None, ge=1, le=100_000)
+    application_id: UUID | None = None
 
     @field_validator("name")
     @classmethod
@@ -52,8 +53,13 @@ def api_key_scopes(portal: PartnerPortal):
 @router.post("", status_code=201)
 def create_api_key(body: KeyCreate, portal: PartnerPortal):
     view, secret = keys.create(portal, body.environment, body.name, body.permissions, body.expires_in_days,
-                               body.allowed_cidrs, body.rate_limit_per_minute)
+                               body.allowed_cidrs, body.rate_limit_per_minute, application_id=body.application_id)
     return {"key": view, "secret": secret, "notice": NO_STORE}
+
+
+@router.get("/{key_id}/usage")
+def api_key_usage(key_id: UUID, portal: PartnerPortal):
+    return keys.usage_history(portal, key_id)
 
 
 @router.post("/{key_id}/rotate", status_code=201)

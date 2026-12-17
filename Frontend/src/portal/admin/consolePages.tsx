@@ -1,4 +1,5 @@
-import type { ConsoleConfig, Filter } from "./consoleCells";
+import { Link } from "react-router-dom";
+import type { ConsoleConfig, Filter, FormField, FormSpec, Row } from "./consoleCells";
 import { badge, cents, chips, code, count, details, env, label, meter, partner, rate, text, when } from "./consoleCells";
 
 const ENVIRONMENT: Filter = { name: "environment", label: "Environment", options: [["", "All environments"], ["SANDBOX", "Sandbox"], ["PRODUCTION", "Production"]] };
@@ -51,7 +52,193 @@ const invoiceColumns: ConsoleConfig["columns"] = [
   { label: "Paid", cell: (row) => when(row.paid_at) },
 ];
 
+// --- Operations: forms for the price list, incidents, partner announcements and email templates ---
+const PLANS: [string, string][] = [["MONTHLY", "Monthly"], ["PAY_AS_YOU_GO", "Pay as you go"], ["ENTERPRISE", "Enterprise"], ["FREE_SANDBOX", "Free sandbox"]];
+const priceFields: FormField[] = [
+  { name: "plan", label: "Plan", type: "select", options: PLANS, required: true },
+  { name: "interval", label: "Billed", type: "select", options: [["MONTH", "Every month"], ["YEAR", "Every year"]], required: true },
+  { name: "currency", label: "Currency", maxLength: 3, required: true, hint: "Three letters, e.g. USD or KHR." },
+  { name: "amount_cents", label: "Price", type: "money", required: true, hint: "For the whole billing period." },
+  { name: "included_verifications", label: "Verifications included", type: "number", min: 0, hint: "Per billing period. 0 means none included." },
+  { name: "overage_cents", label: "Price per extra verification", type: "money", hint: "Charged for each verification above the included amount." },
+  { name: "active", label: "Active", type: "checkbox", hint: "Offer this price" },
+];
+const priceForm = (edit: boolean): FormSpec => ({
+  button: edit ? "Edit" : "New price", title: edit ? "Edit price" : "New price", method: edit ? "put" : "post",
+  endpoint: (row?: Row) => (edit ? `/api/admin/console/prices/${row!.id}` : "/api/admin/console/prices"), fields: priceFields,
+  initial: (row?: Row) => (row ? { plan: row.plan, interval: row.interval, currency: row.currency, amount_cents: row.amount_cents,
+    included_verifications: row.included_verifications, overage_cents: row.overage_cents, active: row.active }
+    : { plan: "MONTHLY", interval: "MONTH", currency: "USD", amount_cents: null, included_verifications: 0, overage_cents: 0, active: true }),
+  success: (values) => `Price for ${label(values.plan)} (${values.interval === "YEAR" ? "yearly" : "monthly"}) saved.`,
+});
+
+const SEVERITY: [string, string][] = [["LOW", "Low"], ["MEDIUM", "Medium"], ["HIGH", "High"], ["CRITICAL", "Critical"]];
+const incidentCreate: FormSpec = {
+  button: "Report incident", title: "Report a security incident", method: "post", endpoint: "/api/admin/console/incidents",
+  intro: "Internal to the platform team: partners do not see incidents. Use Partner notifications to tell them.",
+  fields: [
+    { name: "title", label: "What happened", required: true, maxLength: 200, placeholder: "Credential stuffing against the partner portal" },
+    { name: "severity", label: "Severity", type: "select", options: SEVERITY, required: true },
+    { name: "partner_id", label: "Partner affected", type: "partner", hint: "Leave on All partners if it is platform-wide." },
+    { name: "description", label: "Details", type: "textarea", required: true, maxLength: 4000, placeholder: "What was seen, when, and what was done so far." },
+  ],
+  initial: () => ({ severity: "MEDIUM", partner_id: "" }), success: (values) => `Incident "${values.title}" opened.`,
+};
+const incidentUpdate: FormSpec = {
+  button: "Update", title: (row?: Row) => `Update · ${row!.title}`, method: "put", endpoint: (row?: Row) => `/api/admin/console/incidents/${row!.id}`,
+  fields: [
+    { name: "status", label: "Status", type: "select", required: true, options: [["OPEN", "Open"], ["INVESTIGATING", "Investigating"], ["CONTAINED", "Contained"], ["RESOLVED", "Resolved"]] },
+    { name: "severity", label: "Severity", type: "select", options: SEVERITY, required: true },
+    { name: "resolution", label: "How it was resolved", type: "textarea", maxLength: 2000, required: true, when: (values) => values.status === "RESOLVED" },
+  ],
+  initial: (row?: Row) => ({ status: row!.status, severity: row!.severity, resolution: row!.resolution ?? "" }),
+  success: (values) => `Incident updated: ${label(values.status)}.`,
+};
+
+const KINDS: [string, string][] = [["GENERAL", "General"], ["MAINTENANCE", "Planned maintenance"], ["OUTAGE", "Outage"], ["SECURITY", "Security"], ["BILLING", "Billing"]];
+const announcementFields: FormField[] = [
+  { name: "partner_id", label: "Send to", type: "partner" },
+  { name: "kind", label: "Type", type: "select", options: KINDS, required: true },
+  { name: "severity", label: "Importance", type: "select", options: [["INFO", "Information"], ["WARNING", "Warning"], ["CRITICAL", "Critical"]], required: true },
+  { name: "title", label: "Title", required: true, maxLength: 160 },
+  { name: "body", label: "Message", type: "textarea", required: true, maxLength: 2000 },
+  { name: "expires_in_days", label: "Show for (days)", type: "number", min: 1, max: 365, hint: "Leave empty to show until you withdraw it." },
+];
+const notice = (values: Row) => (
+  <><div className="p-small p-muted" style={{ marginBottom: 6 }}>Partners see it at the top of their dashboard:</div>
+    <div className={`p-alert ${values.severity === "CRITICAL" ? "danger" : values.severity === "WARNING" ? "warning" : "info"}`}>
+      <div><strong>{values.title || "Title"}</strong><div style={{ whiteSpace: "pre-wrap" }}>{values.body || "Message"}</div></div>
+    </div></>
+);
+const announce = (preset: Row, button: string, title: string): FormSpec => ({
+  button, title, method: "post", endpoint: "/api/admin/console/announcements", fields: announcementFields,
+  initial: () => ({ partner_id: "", kind: "GENERAL", severity: "INFO", title: "", body: "", expires_in_days: null, ...preset }),
+  preview: notice, submitLabel: "Send to partners",
+  success: (values) => (values.partner_id ? `"${values.title}" sent to the partner.` : `"${values.title}" sent to every partner.`),
+});
+const withdraw: FormSpec = {
+  button: "Withdraw", title: (row?: Row) => `Withdraw "${row!.title}"`, method: "post", danger: true, submitLabel: "Withdraw",
+  endpoint: (row?: Row) => `/api/admin/console/announcements/${row!.id}/withdraw`, fields: [],
+  intro: "Partners stop seeing this notice straight away.", show: (row) => row.state === "ACTIVE", success: "Notice withdrawn.",
+};
+
+const fill = (text: string, values: Row) => text.replace(/{{\s*([a-z_]+)\s*}}/g, (match, name: string) => String(values.sample?.[name] ?? match));
+const SAMPLE = { company_name: "Angkor Pay", contact_name: "Sokha", portal_url: "https://kyc.opssolution.tech/partner",
+  reason: "The business registration document was not readable.", key_name: "Backend server", environment: "production", used_percent: "85" };
+const templateEdit: FormSpec = {
+  button: "Edit", title: (row?: Row) => `Edit · ${row!.name}`, method: "put", endpoint: (row?: Row) => `/api/admin/console/email-templates/${row!.key}`,
+  intro: (row?: Row) => <>Placeholders you can use: {(row!.variables as string[]).map((name) => <code key={name} style={{ marginRight: 6 }}>{`{{${name}}}`}</code>)}</>,
+  fields: [
+    { name: "subject", label: "Subject", required: true, maxLength: 200 },
+    { name: "body", label: "Message", type: "textarea", rows: 10, required: true, maxLength: 5000 },
+  ],
+  initial: (row?: Row) => ({ subject: row!.subject, body: row!.body }),
+  preview: (values) => (
+    <><div className="p-small p-muted" style={{ marginBottom: 6 }}>Preview with sample data</div>
+      <div className="p-email-preview"><strong>{fill(String(values.subject ?? ""), { sample: SAMPLE })}</strong>
+        <div style={{ whiteSpace: "pre-wrap", marginTop: 8 }}>{fill(String(values.body ?? ""), { sample: SAMPLE })}</div></div></>
+  ),
+  success: "Template saved.",
+};
+const templateReset: FormSpec = {
+  button: "Reset", title: (row?: Row) => `Reset · ${row!.name}`, method: "post", danger: true, submitLabel: "Reset to default",
+  endpoint: (row?: Row) => `/api/admin/console/email-templates/${row!.key}/reset`, fields: [],
+  intro: "Your changes are replaced by the built-in text.", show: (row) => row.customized, success: "Template reset to the default.",
+};
+
+const OPERATIONS = {
+  pricing: {
+    title: "Monthly / yearly pricing", description: "The price list for each plan, billed monthly or yearly.",
+    endpoint: "/api/admin/console/prices", empty: "No prices yet. Add the monthly price of a plan, then its yearly price.",
+    filters: [{ name: "interval", label: "Billed", options: [["", "Monthly and yearly"], ["MONTH", "Monthly"], ["YEAR", "Yearly"]] }],
+    create: priceForm(false), rowActions: [priceForm(true)],
+    note: "This list is for quotes and invoices. Partners are not charged automatically: each partner's plan is set in Plans & subscriptions.",
+    columns: [
+      { label: "Plan", cell: (row) => <strong>{label(row.plan)}</strong> },
+      { label: "Billed", cell: (row) => (row.interval === "YEAR" ? "Yearly" : "Monthly") },
+      { label: "Price", cell: (row) => <>{cents(row.amount_cents, row.currency)}{row.interval === "YEAR" && <div className="p-small p-muted">{cents(row.per_month_cents, row.currency)} / month</div>}</> },
+      { label: "Yearly saving", cell: (row) => (row.yearly_saving === null ? text(null) : rate(row.yearly_saving)) },
+      { label: "Included", cell: (row) => `${count(row.included_verifications)} verifications` },
+      { label: "Extra verification", cell: (row) => cents(row.overage_cents, row.currency) },
+      { label: "Status", cell: (row) => badge(row.status) },
+      { label: "Updated", cell: (row) => <span title={row.updated_by ?? undefined}>{when(row.updated_at)}</span> },
+    ],
+  },
+  incidents: {
+    title: "Security incidents", description: "Security incidents from report to resolution. Internal to the platform team.",
+    endpoint: "/api/admin/console/incidents", empty: "No incidents. Report one when something suspicious happens.",
+    filters: [{ name: "view", label: "Show", initial: "OPEN", options: [["OPEN", "Open incidents"], ["RESOLVED", "Resolved"], ["ALL", "All incidents"]] }],
+    create: incidentCreate, rowActions: [incidentUpdate],
+    columns: [
+      { label: "Incident", cell: (row) => <><strong>{row.title}</strong><div className="p-small p-muted" style={{ maxWidth: 380 }}>{row.description}</div></> },
+      { label: "Severity", cell: (row) => badge(row.severity) },
+      { label: "Status", cell: (row) => badge(row.status) },
+      { label: "Partner", cell: partner },
+      { label: "Opened", cell: (row) => <span title={row.opened_by ?? undefined}>{when(row.opened_at)}</span> },
+      { label: "Resolution", cell: (row) => (row.resolution ? <span className="p-small">{row.resolution}</span> : text(null)) },
+    ],
+  },
+  "partner-notifications": {
+    title: "Partner notifications", description: "Notices shown at the top of partners' dashboards: to one partner or to all of them.",
+    endpoint: "/api/admin/console/announcements", empty: "No notices showing. Send one with New notice.",
+    filters: [{ name: "view", label: "Show", initial: "ACTIVE", options: [["ACTIVE", "Showing now"], ["ALL", "All notices"]] }],
+    create: announce({}, "New notice", "New partner notice"), rowActions: [withdraw],
+    columns: [
+      { label: "Notice", cell: (row) => <><strong>{row.title}</strong><div className="p-small p-muted" style={{ maxWidth: 380, whiteSpace: "pre-wrap" }}>{row.body}</div></> },
+      { label: "Sent to", cell: (row) => (row.partner ? partner(row) : <span className="p-tag">All partners</span>) },
+      { label: "Type", cell: (row) => label(row.kind) },
+      { label: "Importance", cell: (row) => badge(row.severity) },
+      { label: "State", cell: (row) => badge(row.state) },
+      { label: "Sent", cell: (row) => <span title={row.created_by ?? undefined}>{when(row.sent_at)}</span> },
+      { label: "Until", cell: (row) => (row.withdrawn_at ? when(row.withdrawn_at) : row.expires_at ? when(row.expires_at) : <span className="p-faint">Withdrawn by hand</span>) },
+    ],
+  },
+  alerts: {
+    title: "System alerts", description: "What needs attention now, worked out from health, API errors, quotas, webhooks, sign-ins, incidents and the review queues.",
+    endpoint: "/api/admin/console/alerts", empty: "All clear: nothing needs attention right now.",
+    note: "Alerts are worked out each time this page loads; they clear by themselves when the cause is fixed.",
+    columns: [
+      { label: "Level", cell: (row) => badge(row.level) },
+      { label: "Area", cell: (row) => row.area },
+      { label: "Alert", cell: (row) => <><strong>{row.title}</strong>{row.detail && <div className="p-small p-muted">{row.detail}</div>}</> },
+      { label: "Since", cell: (row) => when(row.since) },
+      { label: "", cell: (row) => (row.link ? <Link className="p-btn small" to={row.link}>Open</Link> : null) },
+    ],
+  },
+  outages: {
+    title: "API outage alerts", description: "API health hour by hour. An hour is degraded at 2% server errors and an outage at 20%.",
+    endpoint: "/api/admin/console/outages", empty: "No API traffic in this period.",
+    filters: [
+      { name: "hours", label: "Period", initial: "24", options: [["24", "Last 24 hours"], ["72", "Last 3 days"], ["168", "Last 7 days"], ["720", "Last 30 days"]] },
+      { name: "view", label: "Show", initial: "ALL", options: [["ALL", "Every hour with traffic"], ["PROBLEMS", "Degraded and outage hours"]] },
+    ],
+    create: announce({ kind: "OUTAGE", severity: "CRITICAL", title: "API disruption", body: "Some API requests are failing. We are working on it and will post an update here." },
+      "Notify partners", "Tell partners about an outage"),
+    columns: [
+      { label: "Hour (UTC)", cell: (row) => when(row.hour) },
+      { label: "State", cell: (row) => badge(row.level) },
+      { label: "Requests", cell: (row) => count(row.requests) },
+      { label: "Server errors", cell: (row) => count(row.server_errors) },
+      { label: "Error rate", cell: (row) => rate(row.error_rate) },
+      { label: "Slow (≥ 5 s)", cell: (row) => count(row.slow) },
+      { label: "Partners", cell: (row) => count(row.partners) },
+    ],
+  },
+  "email-templates": {
+    title: "Email templates", description: "The emails for partner decisions, suspensions, revoked keys and quota warnings.",
+    endpoint: "/api/admin/console/email-templates", empty: "No templates.", rowActions: [templateEdit, templateReset],
+    note: "No email provider is configured, so these emails are not sent yet. Partners see every decision in their portal today.",
+    columns: [
+      { label: "Email", cell: (row) => <><strong>{row.name}</strong><div>{code(row.key)}</div></> },
+      { label: "Subject (sample)", cell: (row) => row.preview_subject },
+      { label: "Status", cell: (row) => badge(row.status) },
+      { label: "Updated", cell: (row) => (row.updated_at ? <span title={row.updated_by ?? undefined}>{when(row.updated_at)}</span> : text(null)) },
+    ],
+  },
+} satisfies Record<string, ConsoleConfig>;
+
 export const CONSOLE_PAGES = {
+  ...OPERATIONS,
   // Partner management
   "partner-status": {
     title: "Suspend / activate", description: "Every suspension and reactivation, with the reason recorded. Suspend or reactivate from a partner's page.",

@@ -24,6 +24,44 @@ export interface ConsoleConfig {
   empty: string;
   note?: ReactNode;
   action?: "revoke-key" | "edit-limits";
+  /** A button above the table that opens a form, e.g. "New incident". */
+  create?: FormSpec;
+  /** Buttons on each row, e.g. "Edit" or "Withdraw". */
+  rowActions?: FormSpec[];
+}
+
+export interface FormField {
+  name: string;
+  label: string;
+  type?: "text" | "textarea" | "number" | "money" | "select" | "checkbox" | "partner";
+  options?: [string, string][];
+  required?: boolean;
+  hint?: string;
+  min?: number;
+  max?: number;
+  maxLength?: number;
+  rows?: number;
+  placeholder?: string;
+  /** Hide the field unless this returns true for the current values. */
+  when?: (values: Row) => boolean;
+}
+
+export interface FormSpec {
+  button: string;
+  title: string | ((row?: Row) => string);
+  method: "post" | "put";
+  endpoint: string | ((row?: Row) => string);
+  fields: FormField[];
+  /** Values the form opens with (row actions get the row). */
+  initial?: (row?: Row) => Row;
+  submitLabel?: string;
+  /** A warning or explanation shown above the fields. */
+  intro?: ReactNode | ((row?: Row) => ReactNode);
+  danger?: boolean;
+  show?: (row: Row) => boolean;
+  success: string | ((values: Row, row?: Row) => string);
+  /** Live preview under the fields (e.g. an email rendered with sample data). */
+  preview?: (values: Row, row?: Row) => ReactNode;
 }
 
 // --- cells ---

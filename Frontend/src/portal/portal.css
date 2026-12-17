@@ -646,3 +646,14 @@
 .p-tile-warning .p-stat-value { color: var(--p-warning, #b06000); }
 .p-tile-danger .p-stat-value { color: var(--p-danger); }
 .p-table td:last-child .p-btn { white-space: nowrap; }
+.p-workflow-row { display: grid; grid-template-columns: 1.2fr 0.6fr 1.4fr 1.8fr auto; gap: 8px; align-items: end; margin-top: 10px; }
+.p-workflow-row label { display: flex; flex-direction: column; gap: 4px; color: var(--p-muted); min-width: 0; }
+@media (max-width: 760px) { .p-workflow-row { grid-template-columns: 1fr 1fr; } }
+.p-form-preview { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--p-border); }
+.p-email-preview { padding: 14px 16px; border: 1px solid var(--p-border); border-radius: 10px; background: var(--p-surface-2); font-size: 13px; line-height: 1.5; }
+.p-notices { display: grid; gap: 10px; margin-bottom: 16px; }
+.p-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--p-border); margin: 4px 0 14px; }
+.p-tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 10px; font: inherit; font-size: 13px; color: var(--p-muted); cursor: pointer; }
+.p-tab:hover { color: var(--p-text); }
+.p-tab.active { color: var(--p-text); border-bottom-color: var(--p-accent); font-weight: 600; }
+.p-timeline { margin: 0; padding-left: 18px; display: grid; gap: 8px; }

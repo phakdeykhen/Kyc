@@ -75,6 +75,21 @@ TABLE_PRIVILEGES: dict[str, frozenset[str]] = {name: frozenset(privileges.split(
     "platform_admins": "SELECT",                      # created by scripts/manage_partners.py; + column UPDATE below
     "portal_sessions": "SELECT INSERT UPDATE",
     "platform_notifications": "SELECT INSERT",        # + column UPDATE below
+    # Platform operations (0020).
+    "billing_prices": "SELECT INSERT UPDATE",
+    "security_incidents": "SELECT INSERT UPDATE",
+    "partner_announcements": "SELECT INSERT",         # + column UPDATE below
+    "email_templates": "SELECT INSERT UPDATE DELETE",  # DELETE restores the built-in default
+    # Enterprise workflows (0021).
+    "verification_attempts": "SELECT INSERT UPDATE",
+    "verification_review_tasks": "SELECT INSERT UPDATE",
+    "usage_ledger": "SELECT INSERT UPDATE",
+    "invoice_items": "SELECT INSERT",
+    "payments": "SELECT INSERT UPDATE",
+    "support_issues": "SELECT INSERT UPDATE",
+    "partner_notifications": "SELECT INSERT",         # + column UPDATE below (read_at)
+    "kyc_ruleset_versions": "SELECT INSERT UPDATE",
+    "platform_setting_versions": "SELECT INSERT UPDATE",
 }.items()}
 
 # Column-level UPDATE where the row is otherwise immutable for the API.
@@ -84,8 +99,10 @@ COLUMN_UPDATES: dict[str, tuple[str, ...]] = {
     "consents": ("revoked_at", "user_id"),            # Phase 17: revocation and pseudonymised erasure
     "organizations": ("active", "daily_session_quota"),  # partner suspension and quota changes
     "platform_admins": ("failed_logins", "locked_until", "last_login_at", "totp_secret_ciphertext",
-                        "totp_key_version", "totp_enabled", "totp_last_step"),
+                        "totp_key_version", "totp_enabled", "totp_last_step", "role", "active"),
     "platform_notifications": ("read_at",),
+    "partner_announcements": ("withdrawn_at",),
+    "partner_notifications": ("read_at",),
 }
 
 # Records that must never be rewritten or removed by the API role.

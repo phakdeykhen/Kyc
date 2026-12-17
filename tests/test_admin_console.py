@@ -66,7 +66,7 @@ class AdminConsoleTests(PortalCase):
         row = next(item for item in apps["items"] if item["id"] == app["id"])
         self.assertEqual((row["credentials"], row["workflows"]), (1, ["onboarding"]))
         self.assertTrue(row["created_by"])  # the partner user who created it
-        code, usage, _ = await admin.get("/api/admin/console/usage")
+        code, usage, _ = await admin.get("/api/admin/console/usage?page_size=200")
         self.assertTrue(any(item["partner"]["company_name"] == company for item in usage["items"]))
         code, billable, _ = await admin.get("/api/admin/console/billable-usage")
         self.assertEqual(code, 200, billable)  # sandbox-only partners are not billable

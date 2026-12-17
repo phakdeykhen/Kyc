@@ -40,6 +40,11 @@ class Partner(Record, Base):
     business_address: Mapped[str] = mapped_column(sa.String(500))
     status: Mapped[str] = mapped_column(sa.String(16), default="PENDING", server_default="PENDING")
     production_status: Mapped[str] = mapped_column(sa.String(16), default="NOT_REQUESTED", server_default="NOT_REQUESTED")
+    kyb_status: Mapped[str] = mapped_column(sa.String(16), default="NOT_SUBMITTED", server_default="NOT_SUBMITTED")
+    kyb_reviewed_by: Mapped[str | None] = mapped_column(sa.String(128))
+    kyb_reviewed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    kyb_notes: Mapped[str | None] = mapped_column(sa.String(1000))
+    kyb_documents: Mapped[dict] = mapped_column(JSON_VALUE, default=dict, server_default="{}")
     plan: Mapped[str] = mapped_column(sa.String(24), default="FREE_SANDBOX", server_default="FREE_SANDBOX")
     security_settings: Mapped[dict] = mapped_column(JSON_VALUE, default=dict)
     # Company logo, re-encoded server-side to a small PNG. Deferred: loaded only when served.
@@ -47,9 +52,11 @@ class Partner(Record, Base):
     logo_updated_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), default=now, onupdate=now)
     __table_args__ = (
-        sa.CheckConstraint("status IN ('PENDING', 'ACTIVE', 'REJECTED', 'SUSPENDED')", name="partner_status"),
+        sa.CheckConstraint("status IN ('PENDING', 'ACTIVE', 'REJECTED', 'SUSPENDED', 'CLOSED')", name="partner_status"),
         sa.CheckConstraint("production_status IN ('NOT_REQUESTED', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'SUSPENDED')",
                            name="production_status"),
+        sa.CheckConstraint("kyb_status IN ('NOT_SUBMITTED', 'PENDING', 'UNDER_REVIEW', 'VERIFIED', 'REJECTED', 'EXPIRED')",
+                           name="kyb_status"),
         sa.CheckConstraint("plan IN ('FREE_SANDBOX', 'MONTHLY', 'PAY_AS_YOU_GO', 'ENTERPRISE')", name="partner_plan"),
         sa.UniqueConstraint("company_email", name="uq_partners_company_email"),
         sa.UniqueConstraint("country", "registration_number", name="uq_partners_registration"),
@@ -71,7 +78,7 @@ class PartnerApplication(Record, Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     decision_note: Mapped[str | None] = mapped_column(sa.String(1000))
     __table_args__ = (partner_fk(),
-                      sa.CheckConstraint("status IN ('PENDING', 'APPROVED', 'REJECTED')", name="application_status"),
+                      sa.CheckConstraint("status IN ('PENDING', 'INFO_REQUESTED', 'APPROVED', 'REJECTED')", name="application_status"),
                       sa.CheckConstraint("estimated_monthly_volume >= 0", name="volume_non_negative"),
                       sa.Index("ix_partner_applications_status", "status", "created_at"))
 
@@ -367,7 +374,7 @@ class PartnerGoLiveRequest(Record, Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     decision_note: Mapped[str | None] = mapped_column(sa.String(1000))
     __table_args__ = (partner_fk(),
-                      sa.CheckConstraint("status IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'SUSPENDED')", name="go_live_status"),
+                      sa.CheckConstraint("status IN ('SUBMITTED', 'UNDER_REVIEW', 'INFO_REQUESTED', 'APPROVED', 'REJECTED', 'SUSPENDED')", name="go_live_status"),
                       sa.CheckConstraint("integration_status IN ('IN_PROGRESS', 'COMPLETE')", name="integration_status"),
                       sa.Index("ix_partner_go_live_requests_status", "status", "created_at"))
 
@@ -405,13 +412,17 @@ class PartnerInvoice(Record, Base):
     currency: Mapped[str] = mapped_column(sa.String(3), default="USD", server_default="USD")
     line_items: Mapped[list] = mapped_column(JSON_VALUE, default=list)
     total_cents: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
+    paid_cents: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
+    due_date: Mapped[date | None] = mapped_column(sa.Date)
+    notes: Mapped[str | None] = mapped_column(sa.String(500))
     issued_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     paid_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     payment_reference: Mapped[str | None] = mapped_column(sa.String(120))
     recorded_by: Mapped[str | None] = mapped_column(sa.String(128))
     __table_args__ = (partner_fk(),
-                      sa.CheckConstraint("status IN ('DRAFT', 'ISSUED', 'PAID', 'VOID')", name="invoice_status"),
+                      sa.CheckConstraint("status IN ('DRAFT', 'ISSUED', 'PARTIALLY_PAID', 'PAID', 'OVERDUE', 'VOID')", name="invoice_status"),
                       sa.CheckConstraint("total_cents >= 0", name="total_non_negative"),
+                      sa.CheckConstraint("paid_cents >= 0", name="paid_non_negative"),
                       sa.CheckConstraint("period_end >= period_start", name="invoice_period"),
                       sa.UniqueConstraint("number", name="uq_partner_invoices_number"),
                       sa.UniqueConstraint("partner_id", "period_start", "period_end", name="uq_partner_invoices_period"))
@@ -442,6 +453,7 @@ class PlatformAdmin(Record, Base):
     email: Mapped[str] = mapped_column(sa.String(254))
     full_name: Mapped[str] = mapped_column(sa.String(120))
     password_hash: Mapped[str] = mapped_column(sa.String(200))
+    role: Mapped[str] = mapped_column(sa.String(24), default="SUPERADMIN", server_default="SUPERADMIN")
     active: Mapped[bool] = mapped_column(sa.Boolean, default=True, server_default=sa.true())
     totp_secret_ciphertext: Mapped[bytes | None] = mapped_column(sa.LargeBinary)
     totp_key_version: Mapped[str | None] = mapped_column(sa.String(256))
@@ -451,6 +463,7 @@ class PlatformAdmin(Record, Base):
     locked_until: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     last_login_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (sa.UniqueConstraint("email", name="uq_platform_admins_email"),
+                      sa.CheckConstraint("role IN ('SUPERADMIN', 'REVIEWER', 'COMPLIANCE', 'FINANCE', 'SUPPORT')", name="admin_role"),
                       sa.CheckConstraint("totp_secret_ciphertext IS NULL OR totp_key_version IS NOT NULL", name="totp_key_required"))
 
 
@@ -486,13 +499,232 @@ class PlatformNotification(Record, Base):
                       sa.Index("ix_platform_notifications_unread", "read_at", "created_at"))
 
 
+
+class BillingPrice(Record, Base):
+    """Price list per plan and billing interval, in the smallest currency unit."""
+
+    __tablename__ = "billing_prices"
+    plan: Mapped[str] = mapped_column(sa.String(24))
+    interval: Mapped[str] = mapped_column(sa.String(8))
+    currency: Mapped[str] = mapped_column(sa.String(3), default="USD", server_default="USD")
+    amount_cents: Mapped[int] = mapped_column(sa.Integer)
+    included_verifications: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
+    overage_cents: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
+    active: Mapped[bool] = mapped_column(sa.Boolean, default=True, server_default=sa.true())
+    updated_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), default=now, server_default=sa.func.now())
+    updated_by: Mapped[str] = mapped_column(sa.String(128))
+    __table_args__ = (sa.UniqueConstraint("plan", "interval", "currency", name="uq_billing_prices_plan_interval_currency"),
+                      sa.CheckConstraint("plan IN ('FREE_SANDBOX', 'MONTHLY', 'PAY_AS_YOU_GO', 'ENTERPRISE')", name="price_plan"),
+                      sa.CheckConstraint("interval IN ('MONTH', 'YEAR')", name="price_interval"),
+                      sa.CheckConstraint("amount_cents >= 0 AND included_verifications >= 0 AND overage_cents >= 0",
+                                         name="price_amounts"))
+
+
+class SecurityIncident(Record, Base):
+    """A security incident the platform team tracks from report to resolution."""
+
+    __tablename__ = "security_incidents"
+    title: Mapped[str] = mapped_column(sa.String(200))
+    severity: Mapped[str] = mapped_column(sa.String(10))
+    status: Mapped[str] = mapped_column(sa.String(14), default="OPEN", server_default="OPEN")
+    partner_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    description: Mapped[str] = mapped_column(sa.String(4000))
+    opened_by: Mapped[str] = mapped_column(sa.String(128))
+    updated_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), default=now, server_default=sa.func.now())
+    updated_by: Mapped[str] = mapped_column(sa.String(128))
+    resolved_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    resolution: Mapped[str | None] = mapped_column(sa.String(2000))
+    __table_args__ = (sa.ForeignKeyConstraint(["partner_id"], ["partners.id"], ondelete="SET NULL"),
+                      sa.CheckConstraint("severity IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL')", name="incident_severity"),
+                      sa.CheckConstraint("status IN ('OPEN', 'INVESTIGATING', 'CONTAINED', 'RESOLVED')", name="incident_status"),
+                      sa.Index("ix_security_incidents_status", "status", "created_at"))
+
+
+class PartnerAnnouncement(Record, Base):
+    """A notice from the platform to one partner, or to every partner when partner_id is NULL."""
+
+    __tablename__ = "partner_announcements"
+    partner_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    kind: Mapped[str] = mapped_column(sa.String(12))
+    severity: Mapped[str] = mapped_column(sa.String(10))
+    title: Mapped[str] = mapped_column(sa.String(160))
+    body: Mapped[str] = mapped_column(sa.String(2000))
+    created_by: Mapped[str] = mapped_column(sa.String(128))
+    expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    withdrawn_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (sa.ForeignKeyConstraint(["partner_id"], ["partners.id"], ondelete="CASCADE"),
+                      sa.CheckConstraint("kind IN ('GENERAL', 'MAINTENANCE', 'OUTAGE', 'SECURITY', 'BILLING')", name="announcement_kind"),
+                      sa.CheckConstraint("severity IN ('INFO', 'WARNING', 'CRITICAL')", name="announcement_severity"),
+                      sa.Index("ix_partner_announcements_partner", "partner_id", "created_at"))
+
+
+class EmailTemplate(Record, Base):
+    """An edited email template; keys without a row use the built-in default text."""
+
+    __tablename__ = "email_templates"
+    key: Mapped[str] = mapped_column(sa.String(40), unique=True)
+    subject: Mapped[str] = mapped_column(sa.String(200))
+    body: Mapped[str] = mapped_column(sa.String(5000))
+    updated_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), default=now, server_default=sa.func.now())
+    updated_by: Mapped[str] = mapped_column(sa.String(128))
+
+
+class UsageLedger(Record, Base):
+    """Idempotent usage-based billing ledger reconciling verification sessions against invoices."""
+
+    __tablename__ = "usage_ledger"
+    partner_id: Mapped[UUID] = mapped_column(sa.Uuid)
+    environment: Mapped[str] = mapped_column(sa.String(16))
+    organization_id: Mapped[UUID] = mapped_column(sa.Uuid)
+    session_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    application_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    event_type: Mapped[str] = mapped_column(sa.String(32))
+    billable: Mapped[bool] = mapped_column(sa.Boolean, default=True, server_default=sa.true())
+    unit_amount_cents: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
+    currency: Mapped[str] = mapped_column(sa.String(3), default="USD", server_default="USD")
+    idempotency_key: Mapped[str] = mapped_column(sa.String(128))
+    invoice_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    period_month: Mapped[str] = mapped_column(sa.String(7))
+    notes: Mapped[str | None] = mapped_column(sa.String(300))
+    __table_args__ = (
+        partner_fk(),
+        sa.CheckConstraint(ENVIRONMENT_CHECK, name="environment"),
+        sa.CheckConstraint("event_type IN ('VERIFICATION_BILLABLE', 'TECHNICAL_ERROR_WAIVED', 'RETRY_WAIVED', 'CREDIT_ADJUSTMENT')",
+                           name="ledger_event_type"),
+        sa.UniqueConstraint("partner_id", "idempotency_key", name="uq_usage_ledger_idempotency"),
+        sa.Index("ix_usage_ledger_partner_period", "partner_id", "period_month", "created_at"),
+    )
+
+
+class InvoiceItem(Record, Base):
+    """Line item belonging to a partner invoice."""
+
+    __tablename__ = "invoice_items"
+    partner_id: Mapped[UUID] = mapped_column(sa.Uuid)
+    invoice_id: Mapped[UUID] = mapped_column(sa.Uuid)
+    description: Mapped[str] = mapped_column(sa.String(240))
+    item_type: Mapped[str] = mapped_column(sa.String(24))
+    quantity: Mapped[int] = mapped_column(sa.Integer, default=1, server_default="1")
+    unit_amount_cents: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
+    amount_cents: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
+    __table_args__ = (
+        partner_fk(),
+        sa.ForeignKeyConstraint(["invoice_id"], ["partner_invoices.id"], ondelete="CASCADE"),
+        sa.CheckConstraint("item_type IN ('SUBSCRIPTION_FEE', 'OVERAGE', 'VERIFICATION_USAGE', 'CREDIT', 'ADJUSTMENT')",
+                           name="invoice_item_type"),
+        sa.CheckConstraint("quantity >= 0", name="item_quantity_non_negative"),
+        sa.Index("ix_invoice_items_invoice", "partner_id", "invoice_id"),
+    )
+
+
+class Payment(Record, Base):
+    """Recorded payment or credit settlement against a partner invoice."""
+
+    __tablename__ = "payments"
+    partner_id: Mapped[UUID] = mapped_column(sa.Uuid)
+    invoice_id: Mapped[UUID] = mapped_column(sa.Uuid)
+    amount_cents: Mapped[int] = mapped_column(sa.Integer)
+    currency: Mapped[str] = mapped_column(sa.String(3), default="USD", server_default="USD")
+    payment_method: Mapped[str] = mapped_column(sa.String(24), default="BANK_TRANSFER", server_default="BANK_TRANSFER")
+    reference: Mapped[str] = mapped_column(sa.String(120))
+    status: Mapped[str] = mapped_column(sa.String(16), default="RECORDED", server_default="RECORDED")
+    recorded_by: Mapped[str] = mapped_column(sa.String(128))
+    paid_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), default=now, server_default=sa.func.now())
+    notes: Mapped[str | None] = mapped_column(sa.String(500))
+    __table_args__ = (
+        partner_fk(),
+        sa.ForeignKeyConstraint(["invoice_id"], ["partner_invoices.id"], ondelete="CASCADE"),
+        sa.CheckConstraint("amount_cents > 0", name="payment_amount_positive"),
+        sa.CheckConstraint("payment_method IN ('BANK_TRANSFER', 'CARD', 'MANUAL_ADJUSTMENT', 'CREDIT_NOTE', 'OTHER')", name="payment_method"),
+        sa.CheckConstraint("status IN ('RECORDED', 'RECONCILED', 'REVERSED')", name="payment_status"),
+        sa.Index("ix_payments_partner_invoice", "partner_id", "invoice_id", "created_at"),
+    )
+
+
+class SupportIssue(Record, Base):
+    """Support issue submitted by a partner (e.g. from a verification detail or portal)."""
+
+    __tablename__ = "support_issues"
+    partner_id: Mapped[UUID] = mapped_column(sa.Uuid)
+    environment: Mapped[str | None] = mapped_column(sa.String(16))
+    session_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    submitted_by_user_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    subject: Mapped[str] = mapped_column(sa.String(200))
+    category: Mapped[str] = mapped_column(sa.String(32), default="GENERAL", server_default="GENERAL")
+    description: Mapped[str] = mapped_column(sa.String(4000))
+    status: Mapped[str] = mapped_column(sa.String(16), default="OPEN", server_default="OPEN")
+    resolution_note: Mapped[str | None] = mapped_column(sa.String(2000))
+    resolved_by: Mapped[str | None] = mapped_column(sa.String(128))
+    resolved_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), default=now, server_default=sa.func.now(), onupdate=now)
+    __table_args__ = (
+        partner_fk(),
+        sa.CheckConstraint("environment IS NULL OR environment IN ('SANDBOX', 'PRODUCTION')", name="support_issue_env"),
+        sa.CheckConstraint("category IN ('VERIFICATION_DISPUTE', 'TECHNICAL_ERROR', 'BILLING', 'GENERAL')", name="support_issue_category"),
+        sa.CheckConstraint("status IN ('OPEN', 'IN_PROGRESS', 'RESOLVED')", name="support_issue_status"),
+        sa.Index("ix_support_issues_partner", "partner_id", "status", "created_at"),
+    )
+
+
+class PartnerNotification(Record, Base):
+    """In-app notification delivered to a partner account."""
+
+    __tablename__ = "partner_notifications"
+    partner_id: Mapped[UUID] = mapped_column(sa.Uuid)
+    kind: Mapped[str] = mapped_column(sa.String(40))
+    severity: Mapped[str] = mapped_column(sa.String(10), default="INFO", server_default="INFO")
+    title: Mapped[str] = mapped_column(sa.String(160))
+    message: Mapped[str] = mapped_column(sa.String(1000))
+    link: Mapped[str | None] = mapped_column(sa.String(300))
+    read_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        partner_fk(),
+        sa.CheckConstraint("severity IN ('INFO', 'WARNING', 'CRITICAL')", name="partner_notif_severity"),
+        sa.Index("ix_partner_notifications_partner", "partner_id", "read_at", "created_at"),
+    )
+
+
+class KYCRulesetVersion(Record, Base):
+    """Versioned verification rules and thresholds (never applied retroactively to completed sessions)."""
+
+    __tablename__ = "kyc_ruleset_versions"
+    version: Mapped[str] = mapped_column(sa.String(60), unique=True)
+    active: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
+    reason: Mapped[str] = mapped_column(sa.String(500))
+    created_by: Mapped[str] = mapped_column(sa.String(128))
+    effective_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), default=now, server_default=sa.func.now())
+    rules: Mapped[dict] = mapped_column(JSON_VALUE, default=dict)
+
+
+class PlatformSettingVersion(Record, Base):
+    """Versioned platform configuration overrides (countries, document types, OCR, face, API, retention, maintenance)."""
+
+    __tablename__ = "platform_setting_versions"
+    section: Mapped[str] = mapped_column(sa.String(32))
+    version_number: Mapped[int] = mapped_column(sa.Integer)
+    active: Mapped[bool] = mapped_column(sa.Boolean, default=True, server_default=sa.true())
+    reason: Mapped[str] = mapped_column(sa.String(500))
+    updated_by: Mapped[str] = mapped_column(sa.String(128))
+    effective_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), default=now, server_default=sa.func.now())
+    settings: Mapped[dict] = mapped_column(JSON_VALUE, default=dict)
+    __table_args__ = (
+        sa.CheckConstraint("version_number >= 1", name="setting_version_positive"),
+        sa.UniqueConstraint("section", "version_number", name="uq_platform_setting_versions_section_ver"),
+        sa.Index("ix_platform_setting_versions_active", "section", "active"),
+    )
+
+
 PARTNER_TABLES = (
     "partners", "partner_applications", "partner_users", "partner_user_roles", "partner_environments",
     "partner_api_keys", "partner_api_key_permissions", "partner_webhooks", "partner_webhook_events",
     "partner_webhook_deliveries", "partner_api_logs", "partner_usage", "partner_quotas", "partner_test_applicants",
     "partner_test_documents", "partner_test_verifications", "partner_go_live_requests", "partner_subscriptions",
     "partner_invoices", "partner_audit_logs",
+    "usage_ledger", "invoice_items", "payments", "support_issues", "partner_notifications",
 )
 # Catalogue tables with no partner data; platform-only tables guarded by `app.partner_scope = 'platform'`.
 CATALOGUE_TABLES = ("partner_roles", "partner_permissions")
-PLATFORM_TABLES = ("platform_admins", "portal_sessions", "platform_notifications")
+PLATFORM_TABLES = ("platform_admins", "portal_sessions", "platform_notifications", "billing_prices", "security_incidents",
+                   "email_templates", "kyc_ruleset_versions", "platform_setting_versions")
+# Readable by every partner when partner_id is NULL (a broadcast); written only by the platform.
+ANNOUNCEMENT_TABLES = ("partner_announcements",)

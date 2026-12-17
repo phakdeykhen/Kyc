@@ -20,14 +20,16 @@ Env = Annotated[EnvironmentName, Query()]
 def list_verifications(portal: PartnerPortal, environment: Env = "SANDBOX",
                        search: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
                        status: Annotated[str | None, Query(max_length=32)] = None,
+                       decision: Annotated[str | None, Query(max_length=16)] = None,
+                       application_id: UUID | None = None,
                        document_type: Annotated[str | None, Query(max_length=40)] = None,
                        date_from: Annotated[date | None, Query(alias="from")] = None,
                        date_to: Annotated[date | None, Query(alias="to")] = None,
                        page: Annotated[int, Query(ge=1, le=10_000)] = 1,
                        page_size: Annotated[int, Query(ge=1, le=100)] = 25):
-    """Search by reference ID (your user_id) or session ID; filter by status, document type and date."""
+    """Search by reference ID (your user_id) or session ID; filter by application, status, decision, document type and date."""
     return verifications.list_verifications(portal, environment, search, status, document_type, date_from, date_to,
-                                            page, page_size)
+                                            page, page_size, application_id=application_id, decision=decision)
 
 
 @verifications_router.get("/{session_id}")
@@ -44,9 +46,40 @@ def verification_report(session_id: UUID, portal: PartnerPortal, environment: En
                              "Cache-Control": "no-store"})
 
 
+@verifications_router.get("/{session_id}/report.pdf")
+def verification_pdf_report(session_id: UUID, portal: PartnerPortal, environment: Env = "SANDBOX"):
+    """Download the verification report as PDF. Needs verifications:report; audited."""
+    pdf_bytes = verifications.pdf_report(portal, environment, session_id)
+    return Response(pdf_bytes, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="verification-{session_id}.pdf"',
+                             "Cache-Control": "no-store"})
+
+
+@verifications_router.post("/{session_id}/cancel")
+def cancel_verification(session_id: UUID, portal: PartnerPortal, environment: Env = "SANDBOX"):
+    return verifications.cancel_verification(portal, environment, session_id)
+
+
+@verifications_router.post("/{session_id}/retry", status_code=201)
+def retry_verification(session_id: UUID, portal: PartnerPortal, environment: Env = "SANDBOX"):
+    """Start a new verification attempt linked to the original session without overwriting prior evidence."""
+    return verifications.start_retry_attempt(portal, environment, session_id)
+
+
+@verifications_router.post("/{session_id}/issues", status_code=201)
+def submit_verification_issue(session_id: UUID, body: verifications.SupportIssueCreate, portal: PartnerPortal,
+                              environment: Env = "SANDBOX"):
+    return verifications.submit_issue(portal, environment, session_id, body)
+
+
 @applications_router.get("")
 def list_applications(portal: PartnerPortal, environment: Env = "SANDBOX"):
     return applications.list_applications(portal, environment)
+
+
+@applications_router.get("/{application_id}")
+def application_detail(application_id: UUID, portal: PartnerPortal, environment: Env = "SANDBOX"):
+    return applications.detail(portal, environment, application_id)
 
 
 @applications_router.post("", status_code=201)
