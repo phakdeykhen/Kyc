@@ -128,6 +128,13 @@ class MRZReaderTests(unittest.TestCase):
 
 @unittest.skipUnless((MODEL_DIR / "khmer_rec_svtrv2_v4.onnx").is_file(), "anaksor line model not downloaded")
 class PinnedModelTests(unittest.TestCase):
+    def test_loading_turns_onnx_runtime_telemetry_off(self):
+        from unittest import mock
+        import onnxruntime
+        with mock.patch.object(onnxruntime, "disable_telemetry_events") as disable:
+            self.assertIsNotNone(load_khmer_line_model(str(MODEL_DIR)))
+        disable.assert_called()
+
     def test_reads_a_rendered_mrz_line(self):
         from PIL import ImageDraw, ImageFont
         model = load_khmer_line_model(str(MODEL_DIR))

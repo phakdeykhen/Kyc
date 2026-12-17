@@ -77,6 +77,9 @@ class KhmerLineModel:
     def __init__(self, model_dir: str | Path, threads: int | None = None):
         import onnxruntime as ort  # imported here: the dependency is only needed when the model is configured
 
+        # Identity documents are read here: ONNX Runtime must not report usage events anywhere.
+        ort.disable_telemetry_events()
+
         directory = Path(model_dir)
         model, characters = directory / MODEL_FILE, directory / DICT_FILE
         for path, expected in ((model, MODEL_SHA256), (characters, DICT_SHA256)):
