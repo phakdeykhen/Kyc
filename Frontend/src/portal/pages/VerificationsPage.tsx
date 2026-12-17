@@ -5,6 +5,7 @@ import { usePortal } from "../usePortal";
 import { useAsync } from "../useAsync";
 import { CopyButton, Empty, EnvBadge, ErrorAlert, Loading, Modal, PageHead, Pagination, StatTile, StatusBadge } from "../components/ui";
 import { dateTime, humanize, number } from "../format";
+import { documentLabel } from "@/lib/catalog";
 
 interface Verification {
   id: string; reference_id: string; environment: string; country: string; document_type: string; verification_level: string;
@@ -29,7 +30,7 @@ interface VerificationDetail extends Verification {
 
 const PAGE_SIZE = 25;
 const STATUSES = ["", "ACTIVE", "FINISHED", "VERIFIED", "REJECTED", "MANUAL_REVIEW", "EXPIRED", "DOCUMENT_REQUIRED", "SELFIE_REQUIRED", "LIVENESS_REQUIRED", "PROCESSING"];
-const DOCUMENTS = ["", "KH_NATIONAL_ID", "KH_PASSPORT", "PASSPORT", "KH_NSSF_CARD", "NATIONAL_ID"];
+const DOCUMENTS = ["", "KH_NATIONAL_ID", "KH_PASSPORT", "PASSPORT", "KH_NSSF", "NATIONAL_ID", "RESIDENCE_CARD", "DRIVING_LICENSE"];
 const reason = (code: string) => humanize(code);
 
 /** Verification sessions of the selected environment: search, filter, outcome and why. */
@@ -87,14 +88,14 @@ export default function VerificationsPage() {
         <div className="p-filters">
           <div className="p-row" style={{ flex: "1 1 260px" }}>
             <Search size={16} aria-hidden="true" />
-            <input className="p-input" placeholder="Reference ID or session ID" value={draft.search} onChange={set("search")}
+            <input className="p-input" style={{ flex: 1, minWidth: 220 }} placeholder="Reference ID or session ID" value={draft.search} onChange={set("search")}
               onKeyDown={(event) => { if (event.key === "Enter") apply(); }} aria-label="Search by reference ID" />
           </div>
           <select className="p-select" value={draft.status} onChange={set("status")} aria-label="Status">
             {STATUSES.map((value) => <option key={value} value={value}>{value ? humanize(value) : "Any status"}</option>)}
           </select>
           <select className="p-select" value={draft.document_type} onChange={set("document_type")} aria-label="Document type">
-            {DOCUMENTS.map((value) => <option key={value} value={value}>{value ? humanize(value) : "Any document"}</option>)}
+            {DOCUMENTS.map((value) => <option key={value} value={value}>{value ? documentLabel(value) : "Any document"}</option>)}
           </select>
           <input className="p-input" type="date" value={draft.from} onChange={set("from")} aria-label="From" />
           <input className="p-input" type="date" value={draft.to} onChange={set("to")} aria-label="To" />
@@ -113,7 +114,7 @@ export default function VerificationsPage() {
                     {list.data.items.map((row) => (
                       <tr key={row.id}>
                         <td><strong>{row.reference_id}</strong><div className="p-small p-faint">{row.id.slice(0, 8)}…</div></td>
-                        <td>{humanize(row.document_type)}<div className="p-small p-faint">{row.country} · {humanize(row.verification_level)}</div></td>
+                        <td>{documentLabel(row.document_type)}<div className="p-small p-faint">{row.country} · {humanize(row.verification_level)}</div></td>
                         <td><StatusBadge status={row.status} /></td>
                         <td>{row.decision ? <StatusBadge status={row.decision} /> : <span className="p-muted">{humanize(row.final_result)}</span>}</td>
                         <td className="p-small">{row.failure_reasons.length ? row.failure_reasons.slice(0, 2).map(reason).join(", ") + (row.failure_reasons.length > 2 ? "…" : "") : "—"}</td>
@@ -145,7 +146,7 @@ export default function VerificationsPage() {
                 <dt>Session ID</dt><dd><code>{item.id}</code> <CopyButton value={item.id} /></dd>
                 <dt>Status</dt><dd><StatusBadge status={item.status} /></dd>
                 <dt>Result</dt><dd>{item.decision ? <StatusBadge status={item.decision} /> : humanize(item.final_result)}</dd>
-                <dt>Document</dt><dd>{humanize(item.document_type)} · {item.country}</dd>
+                <dt>Document</dt><dd>{documentLabel(item.document_type)} · {item.country}</dd>
                 <dt>Checks requested</dt><dd>{humanize(item.verification_level)}</dd>
                 <dt>Created</dt><dd>{dateTime(item.created_at)}</dd>
                 <dt>Last update</dt><dd>{dateTime(item.updated_at)}</dd>

@@ -140,22 +140,41 @@ class LoginRefused(Exception):
         self.status, self.detail = status, detail
 
 
-def _check_credentials(account, password: str, settings, request: Request, now: datetime) -> None:
+def _failed_sign_in(db: Session, account, action: str, request: Request) -> None:
+    """Recorded for the superadmin's failed-login view (and the partner's own audit). Never the password or a typed email."""
+    if isinstance(account, PlatformAdmin):
+        audit(db, None, "PLATFORM_ADMIN", f"platform_admin:{account.id}", action, request=request, portal="ADMIN")
+    elif account is not None:
+        audit(db, account.partner_id, "PARTNER_USER", f"partner_user:{account.id}", action, request=request,
+              target_type="user", target_id=account.id, portal="PARTNER")
+    else:
+        audit(db, None, "ANONYMOUS", "unknown_account", action, request=request, reason="UNKNOWN_OR_INACTIVE_ACCOUNT")
+
+
+def _check_credentials(account, password: str, settings, request: Request, now: datetime, db: Session | None = None) -> None:
     locked = account is not None and account.locked_until is not None and aware(account.locked_until) > now
     if account is None or account.password_hash is None:
         burn_password_check(password, settings.portal_password_scrypt_n)
         request.state.security_reason = "PORTAL_LOGIN_FAILED"
+        if db is not None:
+            _failed_sign_in(db, None, "LOGIN_FAILED", request)
         raise LoginRefused(401, "Email or password is incorrect.")
     valid = verify_password(password, account.password_hash)
     if locked:
         request.state.security_reason = "PORTAL_ACCOUNT_LOCKED"
+        if db is not None:
+            _failed_sign_in(db, account, "LOGIN_FAILED", request)
         raise LoginRefused(423, "Too many failed attempts. Try again in 15 minutes.")
     if not valid:
         account.failed_logins = (account.failed_logins or 0) + 1
+        action = "LOGIN_FAILED"
         if account.failed_logins >= MAX_FAILED_LOGINS:
             account.locked_until = now + LOCKOUT
             account.failed_logins = 0
+            action = "ACCOUNT_LOCKED"
         request.state.security_reason = "PORTAL_LOGIN_FAILED"
+        if db is not None:
+            _failed_sign_in(db, account, action, request)
         raise LoginRefused(401, "Email or password is incorrect.")
     account.failed_logins = 0
     account.locked_until = None
@@ -167,7 +186,7 @@ def partner_login(db: Session, email: str, password: str, settings, request: Req
     now = utcnow()
     if user is not None and user.status != "ACTIVE":
         user = None
-    _check_credentials(user, password, settings, request, now)
+    _check_credentials(user, password, settings, request, now, db)
     return _open_partner_session(db, user, settings, request, now, "PASSWORD")
 
 
@@ -195,7 +214,7 @@ def admin_login(db: Session, email: str, password: str, settings, request: Reque
     if admin is not None and not admin.active:
         admin = None
     now = utcnow()
-    _check_credentials(admin, password, settings, request, now)
+    _check_credentials(admin, password, settings, request, now, db)
     _, token = start_session(db, "PLATFORM_ADMIN", admin.id, None, settings.portal_session_hours,
                               mfa_verified=not admin.totp_enabled)
     if not admin.totp_enabled:

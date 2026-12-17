@@ -634,3 +634,15 @@
 .portal .p-sim-code img { border-radius: 12px; background: #fff; padding: 6px; flex: none; }
 .portal .p-sim-code p { margin: 4px 0 0; }
 @media (max-width: 560px) { .portal .p-sim-code { flex-direction: column; text-align: center; } }
+
+/* Superadmin console tables */
+.p-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.p-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--p-raised); border: 1px solid var(--p-border); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.p-meter-cell { display: flex; flex-direction: column; gap: 4px; min-width: 120px; font-variant-numeric: tabular-nums; }
+.p-meter { display: block; height: 6px; border-radius: 999px; background: var(--p-raised); overflow: hidden; }
+.p-meter > span { display: block; height: 100%; background: var(--p-accent, #0b57d0); border-radius: inherit; }
+.p-meter > span.warning { background: var(--p-warning, #b06000); }
+.p-meter > span.danger { background: var(--p-danger); }
+.p-tile-warning .p-stat-value { color: var(--p-warning, #b06000); }
+.p-tile-danger .p-stat-value { color: var(--p-danger); }
+.p-table td:last-child .p-btn { white-space: nowrap; }

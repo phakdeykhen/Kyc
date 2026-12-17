@@ -5,6 +5,7 @@ import { usePortal } from "../usePortal";
 import { useAsync } from "../useAsync";
 import { Alert, CopyButton, Empty, EnvBadge, ErrorAlert, Field, Loading, Modal, PageHead, StatusBadge } from "../components/ui";
 import { dateOnly, dateTime, humanize, number } from "../format";
+import { documentLabel } from "@/lib/catalog";
 
 interface Workflow { country: string; expected_document_type: string; verification_level: string }
 interface Application {
@@ -19,7 +20,7 @@ interface Credential {
 }
 interface Issued { credential: Credential; secret: string; notice: string }
 
-const DOCUMENTS = ["KH_NATIONAL_ID", "KH_PASSPORT", "PASSPORT", "KH_NSSF_CARD", "NATIONAL_ID"];
+const DOCUMENTS = ["KH_NATIONAL_ID", "KH_PASSPORT", "PASSPORT", "KH_NSSF", "NATIONAL_ID", "RESIDENCE_CARD", "DRIVING_LICENSE"];
 const LEVELS: Record<string, string> = {
   DOCUMENT_FACE_LIVENESS: "Document + face match + liveness",
   DOCUMENT_FACE_LIVENESS_NFC: "Document + face match + liveness + NFC chip",
@@ -81,7 +82,7 @@ function ApplicationForm({ initial, environment, onSaved, onClose, id }: {
               <input className="p-input" aria-label="Workflow ID" value={row.key} onChange={(event) => setWorkflow(index, { key: event.target.value })} placeholder="workflow ID" style={{ maxWidth: 160 }} />
               <input className="p-input" aria-label="Country" value={row.country} maxLength={2} onChange={(event) => setWorkflow(index, { country: event.target.value.toUpperCase() })} style={{ maxWidth: 70 }} />
               <select className="p-select" aria-label="Document" value={row.expected_document_type} onChange={(event) => setWorkflow(index, { expected_document_type: event.target.value })}>
-                {DOCUMENTS.map((value) => <option key={value} value={value}>{humanize(value)}</option>)}
+                {DOCUMENTS.map((value) => <option key={value} value={value}>{documentLabel(value)}</option>)}
               </select>
               <select className="p-select" aria-label="Checks" value={row.verification_level} onChange={(event) => setWorkflow(index, { verification_level: event.target.value })}>
                 {Object.entries(LEVELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -120,7 +121,7 @@ function Credentials({ app, environment, canManage, onChanged }: { app: Applicat
       )}
       {canManage && app.status === "ACTIVE" && (
         <div className="p-filters">
-          <input className="p-input" placeholder="Credential name, e.g. Backend server" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
+          <input className="p-input" style={{ flex: 1, minWidth: 240 }} placeholder="Credential name, e.g. Backend server" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
           <button className="p-btn primary" disabled={!name.trim() || busy} onClick={() => run(async () => {
             setIssued(await post<Issued>(`/api/partner/applications/${app.id}/credentials?environment=${environment}`, { name: name.trim() }));
             setName("");
@@ -212,7 +213,7 @@ export default function ApplicationsPage() {
             <dt>Status</dt><dd><StatusBadge status={selected.status} /></dd>
             <dt>Callback URLs</dt><dd>{selected.return_urls.map((url) => <div key={url}><code>{url}</code></div>)}</dd>
             <dt>Workflows</dt><dd>{Object.entries(selected.workflows).map(([key, row]) => (
-              <div key={key}><code>{key}</code>: {humanize(row.expected_document_type)} ({row.country}), {LEVELS[row.verification_level] ?? humanize(row.verification_level)}</div>
+              <div key={key}><code>{key}</code>: {documentLabel(row.expected_document_type)} ({row.country}), {LEVELS[row.verification_level] ?? humanize(row.verification_level)}</div>
             ))}</dd>
             <dt>Limits</dt><dd>{number(selected.daily_session_quota)} sessions a day · {number(selected.rate_limit_per_minute)} requests a minute</dd>
           </dl>

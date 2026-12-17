@@ -127,6 +127,8 @@ def dashboard(db: Session, partner_id: UUID, environment: str) -> dict:
 
 
 ACTIVITY_LABELS = {
+    "API_KEY_REVOKED_BY_ADMIN": "API key revoked by KYC platform support", "LOGIN_FAILED": "Failed sign-in",
+    "ACCOUNT_LOCKED": "Account locked after failed sign-ins",
     "API_KEY_CREATED": "API key created", "API_KEY_ROTATED": "API key rotated", "API_KEY_REVOKED": "API key revoked",
     "WEBHOOK_CREATED": "Webhook added", "WEBHOOK_UPDATED": "Webhook changed", "WEBHOOK_DELETED": "Webhook removed",
     "WEBHOOK_SECRET_ROTATED": "Webhook signing secret rotated", "WEBHOOK_TEST_SENT": "Test webhook sent",
