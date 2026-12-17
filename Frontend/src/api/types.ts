@@ -340,6 +340,12 @@ export interface SessionResult {
     date_of_birth: string | null;
     sex: string | null;
     nationality: string | null;
+    document_number?: string | null;
+    height?: string | null;
+    place_of_birth?: string | null;
+    address?: string | null;
+    issue_date?: string | null;
+    expiry_date?: string | null;
   };
   identity_masked: boolean;
   government_verification?: GovernmentVerification | null;

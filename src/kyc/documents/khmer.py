@@ -15,7 +15,9 @@ _INVISIBLE = dict.fromkeys(map(ord, "​‌‍⁠﻿"), None)
 _KHMER_BLOCK = re.compile(r"[ក-៿᧠-᧿]")
 _LATIN_DIGIT = re.compile(r"[0-9]")
 _KHMER_DIGIT = re.compile(f"[{KHMER_DIGITS}]")
-DATE_PATTERN = re.compile(r"(?<![0-9០-៩])([0-9០-៩]{1,2})\s*[./\-]\s*([0-9០-៩]{1,2})\s*[./\-]\s*([0-9០-៩]{4})(?![0-9០-៩])")
+# OCR often drops the dot before the year ("១៨.១១២០២១"); a two-digit month (01-12) followed directly by
+# four year digits is still read as a date.
+DATE_PATTERN = re.compile(r"(?<![0-9០-៩])([0-9០-៩]{1,2})\s*[./\-]\s*([0-9០-៩]{1,2}(?=\s*[./\-])|(?:[0០][1-9១-៩]|[1១][0-2០-២])(?=[0-9០-៩]{4}(?![0-9០-៩])))\s*[./\-]?\s*([0-9០-៩]{4})(?![0-9០-៩])")
 
 
 @dataclass(frozen=True)

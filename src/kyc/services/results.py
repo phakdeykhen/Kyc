@@ -206,10 +206,15 @@ def build_result(db: Session, record: KYCSession, cipher: FieldCipher | None, re
                                 document_number_masked=mask(values.get("document_number")), expiry_status=expiry_status),
         identity=ResultIdentity(full_name=values.get("full_name"), full_name_local=values.get("full_name_local"),
                                 date_of_birth=values.get("date_of_birth"), sex=values.get("sex"),
-                                nationality=values.get("nationality")) if reveal_identity else
+                                nationality=values.get("nationality"), document_number=values.get("document_number"),
+                                height=values.get("height"), place_of_birth=values.get("place_of_birth"),
+                                address=values.get("address"), issue_date=values.get("issue_date"),
+                                expiry_date=values.get("expiry_date")) if reveal_identity else
+        # Masked: no height, birthplace or address; the number keeps its last four digits like document.
         ResultIdentity(full_name=mask_name(values.get("full_name")), full_name_local=mask_name(values.get("full_name_local")),
                        date_of_birth=mask_date(values.get("date_of_birth")), sex=values.get("sex"),
-                       nationality=values.get("nationality")),
+                       nationality=values.get("nationality"), document_number=mask(values.get("document_number")),
+                       issue_date=mask_date(values.get("issue_date")), expiry_date=mask_date(values.get("expiry_date"))),
         identity_masked=not reveal_identity, government_verification=government,
         mrz=ResultMRZ(format=mrz.format, mrz_valid=mrz.mrz_valid, check_digit_results=mrz.check_digit_results,
                       field_consistency=mrz.field_consistency) if mrz else None)

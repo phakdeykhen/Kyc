@@ -267,6 +267,9 @@ function ResultView({ result }: { result: SessionResult }) {
   const identityRows = identity ? [
     ["Full name (Latin)", identity.full_name], ["Full name (local)", identity.full_name_local],
     ["Date of birth", identity.date_of_birth], ["Sex", identity.sex], ["Nationality", identity.nationality],
+    ["Document number", identity.document_number], ["Height", identity.height],
+    ["Place of birth", identity.place_of_birth], ["Address", identity.address],
+    ["Issue date", identity.issue_date], ["Expiry date", identity.expiry_date],
   ] : [];
   return (
     <>

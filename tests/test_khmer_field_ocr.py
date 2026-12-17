@@ -8,10 +8,28 @@ from PIL import Image
 from kyc.documents import khmer
 from kyc.documents.adapters.kh_national_id import CambodiaNationalIDAdapter
 from kyc.documents import card_rows
-from kyc.documents.field_ocr import _strip_label, _value, field_region, read_khmer_fields, vote_field
+from kyc.documents.field_ocr import (_strip_label, _ten_year_validity, _value, field_region, read_khmer_fields,
+                                     vote_field)
 from kyc.domain.enums import CheckResult
 from kyc.domain.identity import OCRLine, OCRWord
 from tests.test_kh_national_id import BACK, front_lines, line
+
+
+class ValidityDateTests(unittest.TestCase):
+    def test_date_missing_its_year_separator_is_still_read(self):
+        dates = [parsed.value for _, parsed in khmer.find_dates("១៨.១១២០២១ ដល់ថ្ងៃ ១៧.១១.២០៣១")]
+        self.assertEqual(dates, ["2021-11-18", "2031-11-17"])
+
+    def test_digit_runs_are_not_mistaken_for_dates(self):
+        self.assertEqual(khmer.find_dates("12.345678"), [])
+        self.assertEqual(khmer.find_dates("040547703"), [])
+
+    def test_ten_year_validity_rule(self):
+        self.assertTrue(_ten_year_validity("2021-11-18", "2031-11-17"))
+        self.assertTrue(_ten_year_validity("2020-06-03", "2030-06-03"))
+        self.assertFalse(_ten_year_validity("2021-11-14", "2031-11-17"))  # ៨ misread as ៤
+        self.assertTrue(_ten_year_validity("2024-02-29", "2034-02-28"))
+        self.assertFalse(_ten_year_validity("bad", "2031-11-17"))
 
 
 class FieldCropTests(unittest.TestCase):

@@ -2965,6 +2965,17 @@
       },
       "ResultIdentity": {
         "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
           "date_of_birth": {
             "anyOf": [
               {
@@ -2975,6 +2986,28 @@
               }
             ],
             "title": "Date Of Birth"
+          },
+          "document_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Number"
+          },
+          "expiry_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiry Date"
           },
           "full_name": {
             "anyOf": [
@@ -2998,6 +3031,28 @@
             ],
             "title": "Full Name Local"
           },
+          "height": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "issue_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue Date"
+          },
           "nationality": {
             "anyOf": [
               {
@@ -3008,6 +3063,17 @@
               }
             ],
             "title": "Nationality"
+          },
+          "place_of_birth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Of Birth"
           },
           "sex": {
             "anyOf": [

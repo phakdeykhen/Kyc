@@ -6,6 +6,7 @@ Agreement is evidence of repeatability, not a calibrated probability of correctn
 """
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 import os
 import re
 import statistics
@@ -227,6 +228,17 @@ def _read_rows(ocr, image: Image.Image, adapter, lines: list[OCRLine]) -> list[O
 DATE_ROWS = {"date_of_birth": 1, "validity": 2}  # row -> number of dates printed on it
 
 
+def _ten_year_validity(issued: str, expires: str) -> bool:
+    """Khmer ID cards run ten years from issue, expiring the day before (03.06.2020 → 02.06.2030)."""
+    try:
+        start, end = date.fromisoformat(issued), date.fromisoformat(expires)
+        anniversary = start.replace(year=start.year + 10) if (start.month, start.day) != (2, 29) \
+            else date(start.year + 10, 3, 1)
+    except ValueError:
+        return False
+    return end in (anniversary, anniversary - timedelta(days=1))
+
+
 def _read_date_rows(ocr, image: Image.Image, assigned: dict, languages: set[str], zone_left: float) -> list[OCRLine]:
     """Re-read the birth and validity rows on their own and keep dates that several passes agree on.
 
@@ -260,7 +272,13 @@ def _read_date_rows(ocr, image: Image.Image, assigned: dict, languages: set[str]
             continue
         ranked = sorted(votes.items(), key=lambda item: -item[1])
         winner, count = ranked[0]
-        if count < 2 or (len(ranked) > 1 and ranked[1][1] == count):
+        tied = [dates for dates, votes_for in ranked if votes_for == count]
+        consistent = [dates for dates in tied if name == "validity" and _ten_year_validity(*dates)]
+        if len(tied) > 1 and len(consistent) == 1:
+            # Passes split between readings (Khmer ៤/៨ look alike); the card is valid for ten years, and
+            # exactly one of the tied readings fits that, so the misread digit is in the others.
+            winner, tied = consistent[0], consistent
+        if count < 2 or len(tied) > 1:
             continue
         agreed = count >= 3 and (len(ranked) == 1 or ranked[1][1] * 2 < count)
         printed = " ".join(".".join(reversed(value.split("-"))) for value in winner)

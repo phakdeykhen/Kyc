@@ -75,7 +75,11 @@ class DocumentProcessingTests(CaptureAPICase):
         self.assertEqual(result["document"], {"country": "KH", "type": "KH_NATIONAL_ID",
                                               "document_number_masked": "*****3040", "expiry_status": "VALID"})
         self.assertEqual(result["identity"], {"full_name": "SOK SOPHEA", "full_name_local": "សុខ សុភា",
-                                              "date_of_birth": "1990-03-15", "sex": "F", "nationality": "KH"})
+                                              "date_of_birth": "1990-03-15", "sex": "F", "nationality": "KH",
+                                              "document_number": "010203040", "height": None,
+                                              "place_of_birth": "ភ្នំពេញ",
+                                              "address": "ផ្ទះលេខ ១២ ផ្លូវ ២៧១ សង្កាត់ ទឹកល្អក់",
+                                              "issue_date": "2020-01-01", "expiry_date": "2029-12-31"})
         self.assertEqual(result["checks"], {"document_quality": "PASS", "document_classification": "PASS",
                                             "document_data": "PASS", "expiry": "PASS", "mrz": "PASS",
                                             "mrz_consistency": "PASS", "barcode": "NOT_APPLICABLE",

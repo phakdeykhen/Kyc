@@ -89,6 +89,13 @@ class ResultIdentity(BaseModel):
     date_of_birth: str | None = None
     sex: str | None = None
     nationality: str | None = None
+    # Printed card data beyond the MRZ (Khmer ID: number, height, place of birth, address, validity).
+    document_number: str | None = None
+    height: str | None = None
+    place_of_birth: str | None = None
+    address: str | None = None
+    issue_date: str | None = None
+    expiry_date: str | None = None
 
 
 class MRZCheckDigit(BaseModel):
