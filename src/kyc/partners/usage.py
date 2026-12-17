@@ -7,7 +7,8 @@ response bodies, secrets, document images and biometric data are never read or s
 
 Quotas (daily, monthly, per-minute and enabled services) are enforced when a partner API key
 authenticates. Capture calls made with a session client token are logged and counted but not
-refused for quota, so a person already in a verification is not cut off mid-flow.
+refused for quota, so a person already in a verification is not cut off mid-flow. Liveness
+guidance frames and the device's status reads are logged only (see `counted`).
 """
 
 from datetime import date, datetime, timedelta, timezone
@@ -41,6 +42,16 @@ ERROR_MESSAGES = {400: "Bad request", 401: "Not authenticated", 403: "Not allowe
 CACHE_SECONDS = 60
 # Calls refused for quota or rate are logged but not counted: a refusal must not use up the quota.
 UNCOUNTED_REASONS = {"DAILY_QUOTA_EXCEEDED", "MONTHLY_QUOTA_EXCEEDED", "RATE_LIMITED"}
+# Per-frame liveness and document guidance (≈90 calls a minute while a camera is open) and the capture
+# device's own status polling are steps inside one verification, not requests the partner makes.
+# They are logged but not counted, or a couple of liveness runs would use up a sandbox day.
+UNCOUNTED_ROUTE = re.compile(r"/(liveness|documents)/guide$|/capture-(status|context)$")
+
+
+def counted(route: str, method: str, bearer: bool) -> bool:
+    if UNCOUNTED_ROUTE.search(route):
+        return False
+    return not (bearer and method.upper() in ("GET", "HEAD"))
 
 
 def service_for(path: str) -> str:
@@ -121,7 +132,7 @@ def record(state, *, organization_id: UUID, request_id: UUID, method: str, path:
                              error_message=None if success else ERROR_MESSAGES.get(status_code, "Request failed"),
                              api_key_prefix=prefix, service=service, source=source,
                              details={"credential": credential, "client_network": client}))
-        if reason not in UNCOUNTED_REASONS:
+        if reason not in UNCOUNTED_REASONS and counted(route, method, bearer and not api_key):
             for metric in (TOTAL, f"service:{service}"):
                 _bump(db, partner_id, environment, now.date(), metric, success)
     return True

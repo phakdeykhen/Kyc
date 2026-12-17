@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     capture_storage_dir: Path = Path("var/captures")
     max_capture_bytes: int = Field(default=10 * 1024 * 1024, ge=100_000, le=25 * 1024 * 1024)
     max_capture_pixels: int = Field(default=40_000_000, ge=1_000_000, le=100_000_000)
-    max_capture_attempts: int = Field(default=20, ge=2, le=100)
+    max_capture_attempts: int = Field(default=40, ge=2, le=100)
     # Phase 3 document extraction. PII fields use their own keyring, separate from captures.
     pii_encryption_keys: SecretStr | None = None
     pii_hmac_key: SecretStr | None = None
@@ -62,10 +62,10 @@ class Settings(BaseSettings):
     face_models_dir: Path = Path("var/models")
     max_selfie_bytes: int = Field(default=5 * 1024 * 1024, ge=100_000, le=25 * 1024 * 1024)
     max_selfie_pixels: int = Field(default=12_000_000, ge=1_000_000, le=40_000_000)
-    max_selfie_attempts: int = Field(default=10, ge=1, le=50)
+    max_selfie_attempts: int = Field(default=20, ge=1, le=50)
     # Phase 10 active liveness. The policy stays uncalibrated (REVIEW at best) until validated on attack data.
     liveness_challenge_ttl_seconds: int = Field(default=120, ge=30, le=600)
-    max_liveness_attempts: int = Field(default=5, ge=1, le=20)
+    max_liveness_attempts: int = Field(default=10, ge=1, le=20)
     max_liveness_bytes: int = Field(default=16 * 1024 * 1024, ge=500_000, le=64 * 1024 * 1024)
     liveness_policy_version: str = Field(default="ACTIVE-GEOMETRY-2026.10.22", min_length=1, max_length=80)
     liveness_calibrated: bool = False
@@ -123,8 +123,8 @@ class Settings(BaseSettings):
     partner_google_redirect_uri: str | None = Field(default=None, max_length=300)
     partner_invite_ttl_hours: int = Field(default=72, ge=1, le=336)
     partner_api_log_retention_days: int = Field(default=90, ge=1, le=730)
-    sandbox_monthly_quota: int = Field(default=1000, ge=1, le=10_000_000)
-    sandbox_daily_limit: int = Field(default=200, ge=1, le=1_000_000)
+    sandbox_monthly_quota: int = Field(default=2000, ge=1, le=10_000_000)
+    sandbox_daily_limit: int = Field(default=400, ge=1, le=1_000_000)
     sandbox_requests_per_minute: int = Field(default=60, ge=1, le=100_000)
     production_monthly_quota: int = Field(default=10_000, ge=1, le=100_000_000)
     production_daily_limit: int = Field(default=1_000, ge=1, le=10_000_000)

@@ -1,4 +1,5 @@
 from io import BytesIO
+from pathlib import Path
 import unittest
 
 import numpy as np
@@ -108,6 +109,24 @@ class QualityGateTests(unittest.TestCase):
                 self.assertFalse(result.accepted)
                 self.assertNotIn("precropped", result.geometry)
         self.assertNotIn("precropped", assess(images.card(1200, ratio=1.0)).geometry, "A square crop is not an ID card")
+
+    def test_a_card_held_in_a_hand_beside_other_objects_is_judged_by_itself(self):
+        # A real phone photo: the card in a hand, a white box and a cutting mat around it.
+        # The whole photo used to fail as MULTIPLE_DOCUMENTS / DOCUMENT_CROPPED.
+        path = Path(__file__).resolve().parents[1] / "ID/KhmerID/photo_2026-09-29_14-51-04.jpg"
+        if not path.exists():
+            self.skipTest("sample photo not present")
+        result = HeuristicDocumentQualityEngine().assess(decode_capture(path.read_bytes(), **LIMITS), ID1_ASPECT)
+        self.assertTrue(result.accepted, result.reason_codes)
+        self.assertTrue(result.geometry["rectified"])
+        top_left, _, bottom_right, _ = result.geometry["corners"]
+        self.assertAlmostEqual(top_left[0], 0.21, delta=0.03)
+        self.assertAlmostEqual(bottom_right[1], 0.69, delta=0.03)
+
+    def test_a_card_cut_off_by_the_photo_edge_is_still_rejected(self):
+        result = assess(images.cropped())
+        self.assertFalse(result.accepted)
+        self.assertIn("DOCUMENT_CROPPED", result.reason_codes)
 
     def test_policy_is_versioned_and_marked_uncalibrated(self):
         policy = DocumentQualityPolicy()

@@ -213,6 +213,18 @@ export interface CaptureQuality {
   policy_version: string;
 }
 
+export interface DocumentGuide {
+  side: DocumentSide;
+  /** A whole card is in view, sharp and big enough: take the photo. */
+  ready: boolean;
+  detected: boolean;
+  /** Card corners (TL, TR, BR, BL) as fractions of the frame, when one was found. */
+  corners: [number, number][] | null;
+  fill: number | null;
+  reason_codes: string[];
+  instructions: string[];
+}
+
 export interface CaptureResult {
   session_id: string;
   status: SessionStatus;

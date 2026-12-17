@@ -9,7 +9,7 @@ from kyc.api.schemas import COUNTRY_CODES, CaptureError, CaptureResponse, Client
 from kyc.documents.adapters import adapter_for
 from kyc.documents.requirements import requirement_for
 from kyc.domain.enums import DocumentType, VerificationLevel
-from kyc.services.captures import CaptureLimits, submit_capture
+from kyc.services.captures import CaptureLimits, guide_capture, submit_capture
 from kyc.services.consent import DOCUMENT_SCOPE, active_consent, record_document_consent
 from kyc.services.erasure import delete_objects, erase_session
 from kyc.services.biometrics import SelfieLimits, submit_selfie
@@ -164,6 +164,32 @@ def upload_document(session_id: UUID, request: Request, tenant: Capture, db: Dat
                     side: Annotated[DocumentSide, Form()], file: Annotated[UploadFile, File()]):
     """Upload one side. Passports use DATA_PAGE; cards use FRONT and BACK."""
     return _capture(session_id, side, file, request, tenant, db, background)
+
+
+@router.post("/kyc/{session_id}/documents/guide", responses={
+    409: {"model": CaptureError, "description": "Session closed or not accepting document capture."},
+    413: {"description": "Frame exceeds the size limit."},
+    422: {"description": "Unreadable frame, a side this document type does not have, or DOCUMENT_CONSENT_REQUIRED."},
+})
+def guide_document(session_id: UUID, request: Request, tenant: Capture, db: Database,
+                   side: Annotated[DocumentSide, Form()],
+                   frame: Annotated[UploadFile, File(description="Downscaled camera preview frame")]):
+    """Live framing feedback for auto-capture: `ready` is true when a whole card is in view, sharp and
+    big enough. Advisory only: frames are not stored, no attempt is used, and the photo taken next is
+    judged again by POST /documents."""
+    state = request.app.state
+    settings = state.settings
+    if settings.require_document_consent:
+        record = get_session(db, tenant, session_id, request.state.request_id)
+        if active_consent(db, record, DOCUMENT_SCOPE, settings.document_consent_policy_version) is None:
+            return JSONResponse(status_code=422, content={
+                "detail": "Record the person's consent with POST /v1/kyc/{session}/consent first.",
+                "reason_code": "DOCUMENT_CONSENT_REQUIRED", "attempts_remaining": None})
+    data = frame.file.read(settings.max_capture_bytes + 1)
+    if len(data) > settings.max_capture_bytes:
+        raise HTTPException(413, detail="Frame is too large.")
+    limits = CaptureLimits(settings.max_capture_bytes, settings.max_capture_pixels, settings.max_capture_attempts)
+    return guide_capture(db, tenant, session_id, side, data, state.quality_engine, limits)
 
 
 @router.post("/kyc/{session_id}/documents/front", response_model=CaptureResponse, responses=CAPTURE_RESPONSES)

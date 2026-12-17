@@ -16,6 +16,9 @@ import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 ALLOWED_FORMATS = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
+# Reasons about what surrounds the card (a hand, a cluttered desk, a second object) rather than the card.
+FRAMING_REASONS = {"DOCUMENT_NOT_DETECTED", "DOCUMENT_CROPPED", "MULTIPLE_DOCUMENTS", "PERSPECTIVE_DISTORTED",
+                   "DOCUMENT_SHAPE_UNEXPECTED", "DOCUMENT_TOO_CLOSE"}
 SCORE_NAMES = ("blur_score", "glare_score", "brightness_score", "shadow_score",
                "document_coverage", "perspective_score", "resolution_score", "overall_quality")
 
@@ -38,7 +41,8 @@ class DecodedCapture:
 @dataclass(frozen=True)
 class DocumentQualityPolicy:
     # 2026.10.3: reject whole-camera-frame quadrilaterals and recover paper boundaries.
-    version: str = "DOC-CAPTURE-HEURISTIC-2026.10.3"
+    # 2026.12.1: a card held in a hand or beside other objects is located, straightened and judged by itself.
+    version: str = "DOC-CAPTURE-HEURISTIC-2026.12.1"
     calibrated: bool = False
     analysis_long_side: int = 400
     detail_long_side: int = 1000
@@ -180,6 +184,19 @@ def _ramp(value: float, zero: float, one: float) -> float:
     return float(min(1.0, max(0.0, (value - zero) / (one - zero))))
 
 
+def rectify(pixels: np.ndarray, quad: np.ndarray, expected_aspect: float) -> np.ndarray:
+    """The card inside quad (TL, TR, BR, BL), straightened to the document's shape, keeping its orientation."""
+    sides = [float(np.linalg.norm(quad[(i + 1) % 4] - quad[i])) for i in range(4)]
+    horizontal, vertical = (sides[0] + sides[2]) / 2, (sides[1] + sides[3]) / 2
+    long_side = max(horizontal, vertical)
+    short_side = long_side / expected_aspect
+    width, height = (long_side, short_side) if horizontal >= vertical else (short_side, long_side)
+    width, height = max(2, round(width)), max(2, round(height))
+    target = np.array([[0, 0], [width - 1, 0], [width - 1, height - 1], [0, height - 1]], dtype=np.float32)
+    matrix = cv2.getPerspectiveTransform(quad.astype(np.float32), target)
+    return cv2.warpPerspective(pixels, matrix, (width, height), flags=cv2.INTER_AREA)
+
+
 def _shoelace(points: np.ndarray) -> float:
     x, y = points[:, 0], points[:, 1]
     return float(abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2)
@@ -190,8 +207,57 @@ class HeuristicDocumentQualityEngine:
         self.policy = policy or DocumentQualityPolicy()
 
     def assess(self, capture: DecodedCapture, expected_aspect: float) -> QualityAssessment:
+        first = self._assess(capture.pixels, expected_aspect)
+        if first.accepted or not FRAMING_REASONS & set(first.reason_codes):
+            return first
+        # The whole photo failed on its surroundings. When a whole card stands clear inside it,
+        # judge the straightened card instead: same image-quality checks, no background.
+        quad = self.card_quad(capture.pixels, expected_aspect)
+        if quad is None:
+            return first
+        card = rectify(capture.pixels, quad, expected_aspect)
+        second = self._assess(card, expected_aspect, cropped=True)
+        height, width = capture.pixels.shape[:2]
+        sides = [float(np.linalg.norm(quad[(i + 1) % 4] - quad[i])) for i in range(4)]
+        side_ratio = (min(sides[0], sides[2]) / max(sides[0], sides[2])) * (min(sides[1], sides[3]) / max(sides[1], sides[3]))
+        landscape = (sides[0] + sides[2]) >= (sides[1] + sides[3])
+        edge = quad[1] - quad[0] if landscape else quad[3] - quad[0]
+        scores = dict(second.scores, document_coverage=round(_shoelace(quad) / (height * width), 3),
+                      perspective_score=round(side_ratio, 3))
+        geometry = {"document_detected": True, "precropped": False, "rectified": True,
+                    "orientation": "LANDSCAPE" if landscape else "PORTRAIT",
+                    "rotation_hint_degrees": 0 if landscape else 90,
+                    "skew_degrees": round(math.degrees(math.atan2(float(edge[1]), float(edge[0]))), 1),
+                    "corners": [[round(float(x) / width, 4), round(float(y) / height, 4)] for x, y in quad]}
+        return QualityAssessment(accepted=second.accepted, scores=scores, reason_codes=second.reason_codes,
+                                 instructions=second.instructions, geometry=geometry, policy_version=second.policy_version)
+
+    def card_quad(self, pixels: np.ndarray, expected_aspect: float) -> np.ndarray | None:
+        """A whole card standing clear of the image edges (TL, TR, BR, BL in source pixels), or None."""
         p = self.policy
-        pixels = capture.pixels
+        height, width = pixels.shape[:2]
+        small = _resize(pixels, p.analysis_long_side).astype(np.float32)
+        found = self._locate(small)
+        quad = None
+        if found is not None and found[2] == 0 and self._usable_corners(found, expected_aspect):
+            quad = found[0] * (max(height, width) / max(small.shape[:2]))
+        if quad is None:
+            quad = self._edge_corners(pixels, expected_aspect)
+        if quad is None:
+            return None
+        margin = 0.01 * max(height, width)
+        if quad[:, 0].min() <= margin or quad[:, 1].min() <= margin or \
+                quad[:, 0].max() >= width - 1 - margin or quad[:, 1].max() >= height - 1 - margin:
+            return None  # it may continue past the photo
+        if _shoelace(quad) < p.min_coverage * height * width:
+            return None
+        sides = [float(np.linalg.norm(quad[(i + 1) % 4] - quad[i])) for i in range(4)]
+        if min(sides[0], sides[2]) / max(sides[0], sides[2]) * min(sides[1], sides[3]) / max(sides[1], sides[3]) < p.min_perspective:
+            return None
+        return quad.astype(np.float32)
+
+    def _assess(self, pixels: np.ndarray, expected_aspect: float, cropped: bool = False) -> QualityAssessment:
+        p = self.policy
         height, width = pixels.shape[:2]
         small = _resize(pixels, p.analysis_long_side).astype(np.float32)
         factor = max(height, width) / max(small.shape[:2])
@@ -216,7 +282,7 @@ class HeuristicDocumentQualityEngine:
                             int(touches), bool(document and document[3]))
         geometry: dict = {"document_detected": document is not None}
         scores = dict.fromkeys(SCORE_NAMES, 0.0)
-        precropped = self._precropped(height, width, document, expected_aspect)
+        precropped = cropped or self._precropped(height, width, document, expected_aspect)
 
         if precropped:
             # The image is the document: no background, so no framing checks. Image quality still applies.

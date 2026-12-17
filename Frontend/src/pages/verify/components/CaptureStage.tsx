@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Client } from "@/api/client";
 import { kycApi } from "@/api/client";
 import { ApiError } from "@/api/http";
-import type { CaptureResult, DocumentCaptureState, DocumentSide, DocumentTypeCode, SessionStatus } from "@/api/types";
+import type { CaptureResult, DocumentCaptureState, DocumentGuide, DocumentSide, DocumentTypeCode, SessionStatus } from "@/api/types";
 import { QUALITY_LABELS, SIDE_LABELS, documentLabel } from "@/lib/catalog";
 import { acceptedDocumentSides, documentInstructionMessages, documentReasonMessages, nextDocumentSide } from "@/lib/documentCapture";
 import { useCamera, useLightHint } from "@/lib/useCamera";
@@ -23,7 +23,13 @@ interface CaptureStageProps {
   onUploaded: () => void;
 }
 
-/** Document photos, one side at a time. The server's quality gate decides; nothing is judged here. */
+// Auto-capture: every intervalMs a small preview frame goes to the server's document guide; after
+// readyFrames "ready" answers in a row the full photo is taken and judged again by the quality gate.
+const AUTO = { intervalMs: 700, readyFrames: 2, previewWidth: 720, pauseAfterRetakeMs: 2500 };
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+
+/** Document photos, one side at a time, taken automatically when the card fits the frame.
+ *  The server's quality gate decides; nothing is judged here. */
 export default function CaptureStage({ credential, sessionId, documentType, sides, capture, onSessionChanged, onConsentMissing, onUploaded }: CaptureStageProps) {
   const camera = useCamera("environment");
   const [accepted, setAccepted] = useState<Record<string, boolean>>(() => acceptedDocumentSides(capture));
@@ -39,7 +45,8 @@ export default function CaptureStage({ credential, sessionId, documentType, side
   const working = busy || capturing;
   const exhausted = remaining === 0 || capture?.retry_allowed === false;
   const lightHint = useLightHint(camera.videoRef, camera.state === "live" && !working);
-  const { start } = camera;
+  const { start, grab } = camera;
+  const [guide, setGuide] = useState<DocumentGuide | null>(null);
 
   useEffect(() => {
     start();
@@ -105,9 +112,59 @@ export default function CaptureStage({ credential, sessionId, documentType, side
     }
   };
 
+  // Read by the auto-capture loop, which must not restart on every render.
+  const takePhotoRef = useRef(takePhoto);
+  takePhotoRef.current = takePhoto;
+  const workingRef = useRef(working);
+  workingRef.current = working;
+  const live = camera.state === "live";
+
+  useEffect(() => {
+    setGuide(null);
+    if (!live || !current || exhausted) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    (async () => {
+      let streak = 0;
+      while (!cancelled) {
+        const tick = Date.now();
+        if (!workingRef.current && !inFlight.current) {
+          try {
+            const frame = await grab(AUTO.previewWidth, 0.8);
+            if (frame && !cancelled && !workingRef.current) {
+              const body = await kycApi.documentGuide(credential, sessionId, current, frame, controller.signal);
+              if (cancelled) break;
+              setGuide(body);
+              streak = body.ready ? streak + 1 : 0;
+              if (streak >= AUTO.readyFrames) {
+                streak = 0;
+                await takePhotoRef.current();
+                await sleep(AUTO.pauseAfterRetakeMs);  // if it was rejected, give the person time to adjust
+              }
+            }
+          } catch (caught) {
+            if (cancelled) break;
+            const failure = caught as ApiError;
+            // Consent missing, capture closed or rate-limited: stop; the shutter button still works.
+            if (failure.reasonCode === "DOCUMENT_CONSENT_REQUIRED" || failure.status === 409 || failure.status === 429) break;
+            streak = 0;
+          }
+        }
+        await sleep(AUTO.intervalMs - (Date.now() - tick));
+      }
+    })();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [live, current, exhausted, credential, sessionId, grab]);
+
   const passport = sides.includes("DATA_PAGE");
+  const guideHint = !guide ? null : guide.ready ? "Hold still…"
+    : !guide.detected ? "Fit the whole card inside the frame."
+    : documentInstructionMessages(guide.instructions)[0] ?? "Fit the whole card inside the frame.";
   const hint = working ? "Checking photo quality…"
-    : lightHint ?? (current ? `Fit the ${SIDE_LABELS[current].toLowerCase()} inside the frame, on a plain dark surface, then take the photo.` : null);
+    : lightHint ?? guideHint ?? (current ? `Fit the ${SIDE_LABELS[current].toLowerCase()} inside the frame. The photo is taken automatically.` : null);
   const recapture = capture?.state === "RECAPTURE";
   const reasons = recapture ? documentReasonMessages(capture.reason_codes) : [];
   const instructions = recapture ? documentInstructionMessages(capture.instructions) : [];
@@ -153,7 +210,7 @@ export default function CaptureStage({ credential, sessionId, documentType, side
       </div>
 
       <CameraView videoRef={camera.videoRef} state={camera.state} shape={passport ? "passport" : "document"} hint={hint}
-                  good={camera.state === "live" && !lightHint && !working}
+                  good={live && !lightHint && !working && (guide ? guide.ready : true)}
                   overlay={working ? (
                     <div className="flex h-full items-center justify-center bg-foreground-950/50">
                       <i className="ri-loader-4-line animate-spin text-4xl leading-none text-primary-300"></i>

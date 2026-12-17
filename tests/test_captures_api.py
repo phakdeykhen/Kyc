@@ -77,7 +77,7 @@ class CaptureAPITests(CaptureAPICase):
         self.assertEqual(body["status"], "DOCUMENT_REQUIRED")
         self.assertEqual(body["sides"], {"FRONT": "ACCEPTED", "BACK": "REQUIRED"})
         self.assertEqual(body["next_step"], "CAPTURE_BACK")
-        self.assertEqual(body["quality"]["policy_version"], "DOC-CAPTURE-HEURISTIC-2026.10.3")
+        self.assertEqual(body["quality"]["policy_version"], "DOC-CAPTURE-HEURISTIC-2026.12.1")
         self.assertTrue(body["geometry"]["document_detected"])
         code, body, _ = await self.upload(session_id, GOOD_BACK, "back")
         self.assertEqual(code, 200, body)
@@ -307,3 +307,34 @@ class UnconfiguredStorageTests(unittest.IsolatedAsyncioTestCase):
                                     content_type=form_type, headers=headers)
             self.assertEqual(code, 503)
         engine.dispose()
+
+
+class DocumentGuideTests(CaptureAPICase):
+    async def guide(self, session_id, data, side="FRONT"):
+        raw, form_type = multipart({"side": side}, [("frame", "frame.jpg", "image/jpeg", data)])
+        return await call(self.app, f"/v1/kyc/{session_id}/documents/guide", "POST",
+                          raw=raw, content_type=form_type, headers=self.headers)
+
+    async def test_guide_says_ready_for_a_framed_card_and_stores_nothing(self):
+        session_id = await self.create()
+        preview = images.encode(images.scene(images.card(560), size=(800, 600)))  # a small preview frame
+        code, body, _ = await self.guide(session_id, preview)
+        self.assertEqual(code, 200, body)
+        self.assertTrue(body["ready"], body)
+        self.assertTrue(body["detected"])
+        self.assertEqual(len(body["corners"]), 4)
+        self.assertGreater(body["fill"], 0.5)
+        code, body, _ = await self.guide(session_id, BLURRED)
+        self.assertEqual(code, 200, body)
+        self.assertFalse(body["ready"])
+        self.assertTrue(body["instructions"])
+        with Session(self.engine) as db:  # advisory: no attempt used, nothing stored
+            self.assertEqual(db.scalar(sa.select(sa.func.count()).select_from(DocumentCheck)), 0)
+            self.assertEqual(db.scalar(sa.select(sa.func.count()).select_from(DocumentImage)), 0)
+            self.assertEqual(db.get(KYCSession, UUID(session_id)).status, SessionStatus.CREATED)
+        self.assertEqual(self.stored_files(), [])
+
+    async def test_guide_refuses_a_side_the_document_does_not_have(self):
+        session_id = await self.create()
+        code, body, _ = await self.guide(session_id, GOOD, side="DATA_PAGE")
+        self.assertEqual(code, 422, body)

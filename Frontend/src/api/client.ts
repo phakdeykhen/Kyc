@@ -1,6 +1,6 @@
 import { apiJson, type Credential } from "@/api/http";
 import type {
-  ApiKeyCreated, ApiKeyInfo, CaptureResult, ClientToken, ConsentRecord, CountryRegistry, DocumentSide, DocumentTypeCode,
+  ApiKeyCreated, ApiKeyInfo, CaptureResult, ClientToken, ConsentRecord, CountryRegistry, DocumentGuide, DocumentSide, DocumentTypeCode,
   DocumentTypeInfo, ErasureReport, FacePosition, GovernmentVerification, KycSession, LivenessChallenge, LivenessGuide, LivenessResult, NfcResult,
   OrganizationInfo, SelfieResult, SessionResult, VerificationLevel, VerifyResult, WebhookDeliveryInfo,
   WebhookEndpointInfo, WebhookEndpointWithSecret,
@@ -50,6 +50,13 @@ export const kycApi = {
     form.append("side", side);
     form.append("file", file, "document.jpg");
     return apiJson<CaptureResult>(credential, `${session(id)}/documents`, { method: "POST", form });
+  },
+  /** Live framing feedback for auto-capture. Advisory: nothing is stored and no attempt is used. */
+  documentGuide: (credential: SessionCaller, id: string, side: DocumentSide, frame: Blob, signal?: AbortSignal) => {
+    const form = new FormData();
+    form.append("side", side);
+    form.append("frame", frame, "frame.jpg");
+    return apiJson<DocumentGuide>(credential, `${session(id)}/documents/guide`, { method: "POST", form, signal });
   },
   retryDocumentProcessing: (credential: SessionCaller, id: string) =>
     apiJson<KycSession>(credential, `${session(id)}/documents/retry`, { method: "POST", json: {} }),

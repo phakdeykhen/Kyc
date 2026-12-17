@@ -433,6 +433,7 @@ async function startCamera() {
     await video.play();
     updateButtons();
     requestAnimationFrame((time) => liveHints(time, version));
+    if (state.mode === "document") autoCapture(version);
   } catch (error) {
     if (version !== state.cameraVersion) return;
     stopCamera();
@@ -473,11 +474,11 @@ function liveHints(time, version) {
     // Exposure and focus only; whether a document is in frame is decided server-side.
     let hint = state.mode === "liveness" ? "Light and focus OK. Press Start, then follow each instruction."
       : state.mode === "selfie" ? (HOSTED ? "Light and focus OK. Center your face, then tap the shutter." : "Light and focus OK. Center your face in the oval and look at the camera.")
-      : "Light and focus OK. Fit the document in the frame and take the photo.";
+      : "Light and focus OK. Fit the card in the frame: the photo is taken automatically.";
     if (mean < 60) hint = TEXT.MORE_LIGHT;
     else if (mean > 225) hint = TEXT.LESS_LIGHT;
     else if (sharpness < 40) hint = TEXT.HOLD_STILL;
-    if (!state.live) {  // while a guided check runs, its own feedback owns the hint
+    if (!state.live && !state.docGuide) {  // while a guided check runs, its own feedback owns the hint
       cameraElement("hint").textContent = hint;
       cameraElement("frame").classList.toggle("good", hint.startsWith("Light and focus OK"));
     }
@@ -485,13 +486,61 @@ function liveHints(time, version) {
   requestAnimationFrame((nextTime) => liveHints(nextTime, version));
 }
 
-function grabFrame() {
+function grabFrame(maxSide = 0, quality = 0.92) {
   const video = cameraElement("video");
   if (!video.videoWidth || !video.videoHeight) return Promise.resolve(null);
+  const scale = maxSide ? Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight)) : 1;
   const canvas = document.createElement("canvas");
-  canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-  canvas.getContext("2d").drawImage(video, 0, 0);
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+  canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
+  canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+}
+
+// Auto-capture: the server's document guide finds the card in a small preview frame and says when a
+// whole card is in view, sharp and big enough. Two "ready" answers in a row take the full photo, which
+// the quality gate judges again. Frames are not stored and use no attempt.
+const AUTO = { intervalMs: 700, readyFrames: 2, previewSide: 960, pauseAfterRetakeMs: 2500 };
+let autoRun = 0;
+async function autoCapture(version) {
+  const run = ++autoRun;
+  let streak = 0;
+  const alive = () => run === autoRun && version === state.cameraVersion && state.stream && state.mode === "document";
+  while (alive()) {
+    const tick = Date.now();
+    const side = state.current;
+    if (side && !state.busy && $("document-consent").checked && (await recordDocumentConsent()) && alive()) {
+      const frame = await grabFrame(AUTO.previewSide, 0.8);
+      const form = new FormData();
+      form.append("side", side);
+      form.append("frame", frame, "frame.jpg");
+      const result = frame && !state.busy ? await api(`/v1/kyc/${state.session.session_id}/documents/guide`, { method: "POST", body: form }) : null;
+      if (!alive()) break;
+      if (result && result.ok && side === state.current && !state.busy) {
+        const body = result.body;
+        streak = body.ready ? streak + 1 : 0;
+        state.docGuide = true;
+        cameraElement("frame").classList.toggle("good", body.ready);
+        cameraElement("hint").textContent = body.ready ? "Hold still…"
+          : !body.detected ? "Fit the whole card inside the frame."
+          : TEXT[body.instructions[0]] || TEXT.RETAKE_PHOTO;
+        if (streak >= AUTO.readyFrames) {
+          streak = 0;
+          cameraElement("hint").textContent = "Taking the photo…";
+          await submit(await grabFrame());
+          if (side === state.current) await wait(AUTO.pauseAfterRetakeMs);  // rejected: let the person adjust first
+        }
+      } else if (result && !result.ok && [409, 429].includes(result.status)) {
+        break;  // capture closed or rate-limited: the manual shutter still works
+      } else {
+        streak = 0;
+      }
+    } else {
+      streak = 0;
+      state.docGuide = false;
+    }
+    await wait(AUTO.intervalMs - (Date.now() - tick));
+  }
+  if (run === autoRun) state.docGuide = false;
 }
 
 async function recordDocumentConsent() {

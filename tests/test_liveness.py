@@ -753,7 +753,7 @@ class LivenessAPITests(BiometricAPICase):
             code, body, _ = await self.position(session_id, engine.frame(real_head("LOOK_STRAIGHT"), faces))
             self.assertEqual((code, body["face"]), (200, expected), body)
             self.assertEqual(body["state"], "READY" if faces == 1 else "POSITIONING", body)
-            self.assertEqual(body["attempts_remaining"], 5)
+            self.assertEqual(body["attempts_remaining"], self.app.state.settings.max_liveness_attempts)  # nothing spent
         code, body, _ = await self.position(session_id, engine.frame(real_head("TURN_LEFT")))
         self.assertEqual((body["state"], body["instructions"]), ("POSITIONING", ["LOOK_STRAIGHT"]))
         with Session(self.engine) as db:

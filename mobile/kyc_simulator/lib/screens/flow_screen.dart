@@ -142,7 +142,7 @@ class _FlowScreenState extends State<FlowScreen> {
           title: _sideNames[side] ?? side,
           hint: passport
               ? 'Place the passport photo page inside the frame, with all four corners visible.'
-              : 'Place the ${side == 'BACK' ? 'back' : 'front'} of the card inside the frame, flat and without glare.',
+              : 'Place the ${side == 'BACK' ? 'back' : 'front'} of the card inside the frame. The photo is taken automatically.',
           selfie: false,
           passport: passport,
           notice: recapture
@@ -154,6 +154,7 @@ class _FlowScreenState extends State<FlowScreen> {
             if (reported is Map) _sides = {for (final entry in reported.entries) '${entry.key}': '${entry.value}'};
             return answer;
           },
+          guide: (jpeg) => _withToken(() => widget.capture.documentGuide(side, jpeg)),
           onAccepted: _refresh,
         );
       case 'DOCUMENT_PROCESSING':

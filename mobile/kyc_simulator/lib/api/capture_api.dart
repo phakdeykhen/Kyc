@@ -56,6 +56,12 @@ class CaptureApi {
   Future<Map<String, dynamic>> uploadDocument(String side, Uint8List jpeg) =>
       _multipart('/documents', {'side': side}, [_jpeg('file', jpeg, 'capture.jpg')]);
 
+  /// Live framing feedback for auto-capture: `ready` when a whole card is in view, sharp and big enough.
+  /// Advisory: nothing is stored and no attempt is used.
+  Future<Map<String, dynamic>> documentGuide(String side, Uint8List frame) =>
+      _multipart('/documents/guide', {'side': side}, [_jpeg('frame', frame, 'frame.jpg')],
+          timeout: const Duration(seconds: 15));
+
   Future<Map<String, dynamic>> uploadSelfie(Uint8List jpeg) =>
       _multipart('/selfie', {'biometric_consent': 'true'}, [_jpeg('file', jpeg, 'selfie.jpg')]);
 

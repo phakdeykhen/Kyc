@@ -30,11 +30,19 @@ const instructionText = {
 
 String adviceFor(String code) => instructionText[code] ?? humanize(code);
 
+// Auto-capture timing: one guide check per interval; this many "ready" answers in a row upload the
+// last frame; after a rejected photo, a pause so the person can adjust.
+const _guideInterval = Duration(milliseconds: 700);
+const _readyFrames = 2;
+const _pauseAfterRetake = Duration(milliseconds: 2500);
+
 /// One photo: a document side (back camera, card frame) or the selfie (front camera, oval).
 /// [upload] sends the JPEG and returns the API answer; ACCEPTED calls [onAccepted].
+/// With [guide], frames go to the server's document guide and the photo is taken automatically
+/// once a whole card is in view, sharp and big enough; the shutter and Upload still work.
 class PhotoStep extends StatefulWidget {
   const PhotoStep({super.key, required this.title, required this.hint, required this.selfie, required this.passport,
-      required this.upload, required this.onAccepted, this.notice});
+      required this.upload, required this.onAccepted, this.notice, this.guide});
 
   final String title;
   final String hint;
@@ -42,6 +50,7 @@ class PhotoStep extends StatefulWidget {
   final bool passport;
   final List<String>? notice;
   final Future<Map<String, dynamic>> Function(Uint8List jpeg) upload;
+  final Future<Map<String, dynamic>> Function(Uint8List jpeg)? guide;
   final VoidCallback onAccepted;
 
   @override
@@ -55,16 +64,78 @@ class _PhotoStepState extends State<PhotoStep> {
   String? _message;
   List<String> _advice = const [];
 
+  String? _live;
+  bool _ready = false;
+  int _run = 0;
+
   @override
   void initState() {
     super.initState();
     _advice = widget.notice ?? const [];
+    if (widget.guide != null) _autoCapture();
+  }
+
+  @override
+  void dispose() {
+    _run++;  // stops the auto-capture loop
+    super.dispose();
+  }
+
+  Future<void> _autoCapture() async {
+    final run = ++_run;
+    var streak = 0;
+    bool alive() => mounted && run == _run && !_accepted;
+    while (alive()) {
+      final tick = DateTime.now();
+      final pane = _camera.currentState;
+      if (!_busy && pane != null && pane.ready) {
+        try {
+          final bytes = await pane.capture();
+          if (bytes != null && alive() && !_busy) {
+            final frame = Uint8List.fromList(bytes);
+            final body = await widget.guide!(frame);
+            if (!alive() || _busy) {
+              streak = 0;
+            } else {
+              final ready = body['ready'] == true;
+              final codes = [for (final code in (body['instructions'] as List? ?? const [])) code as String];
+              streak = ready ? streak + 1 : 0;
+              setState(() {
+                _ready = ready;
+                _advice = const [];
+                _live = ready
+                    ? 'Hold still…'
+                    : body['detected'] != true
+                        ? 'Fit the whole card inside the frame.'
+                        : codes.isEmpty ? 'Fit the whole card inside the frame.' : adviceFor(codes.first);
+              });
+              if (streak >= _readyFrames) {
+                streak = 0;
+                // The frame the guide just judged is a full-resolution photo: send it as the capture.
+                await _send(frame);
+                if (alive()) await Future<void>.delayed(_pauseAfterRetake);
+              }
+            }
+          }
+        } on ApiException catch (error) {
+          // Capture closed, consent missing or rate-limited: stop; the shutter still works.
+          if (error.status == 409 || error.status == 422 || error.status == 429) break;
+          streak = 0;
+        } on CameraException {
+          streak = 0;
+        }
+      }
+      final wait = _guideInterval - DateTime.now().difference(tick);
+      await Future<void>.delayed(wait > Duration.zero ? wait : Duration.zero);
+    }
   }
 
   Future<void> _send(Uint8List? bytes) async {
     if (bytes == null || _busy) return;
     setState(() {
       _busy = true;
+      _live = null;
+      _ready = false;
       _message = widget.selfie ? 'Checking your selfie…' : 'Checking quality…';
       _advice = const [];
     });
@@ -93,7 +164,12 @@ class _PhotoStepState extends State<PhotoStep> {
   }
 
   Future<void> _shoot() async {
-    final bytes = await _camera.currentState?.capture();
+    var bytes = await _camera.currentState?.capture();
+    // The auto-capture loop may be taking a frame right now.
+    for (var i = 0; bytes == null && i < 5 && (_camera.currentState?.ready ?? false); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      bytes = await _camera.currentState?.capture();
+    }
     if (bytes == null) {
       setState(() => _message = 'The camera is not ready. Upload a photo instead.');
       return;
@@ -122,14 +198,16 @@ class _PhotoStepState extends State<PhotoStep> {
             lens: widget.selfie ? CameraLensDirection.front : CameraLensDirection.back,
             preset: widget.selfie ? ResolutionPreset.high : ResolutionPreset.veryHigh,
             shape: widget.selfie ? FrameShape.oval : (widget.passport ? FrameShape.passport : FrameShape.card),
-            ringColor: _accepted ? const Color(0xFF34A853) : null,
+            ringColor: _accepted || _ready ? const Color(0xFF34A853) : null,
             overlay: _accepted
                 ? const Center(child: CircleAvatar(radius: 36, backgroundColor: Color(0xFF34A853), child: Icon(Icons.check, color: Colors.white, size: 44)))
                 : null,
           ),
         ),
         const SizedBox(height: 12),
-        if (_message != null)
+        if (!_busy && !_accepted && _live != null)
+          Text(_live!, textAlign: TextAlign.center, style: text.titleSmall)
+        else if (_message != null)
           Text(_message!, textAlign: TextAlign.center, style: text.titleSmall),
         for (final line in _advice)
           Padding(

@@ -62,7 +62,7 @@ from kyc.partners.routes import router as partner_router
 from kyc.partners import usage as partner_usage
 from kyc.partners.service import client_prefix
 
-UPLOAD_PATH = re.compile(r"^/v1/kyc/[^/]+/documents(/front|/back)?$")
+UPLOAD_PATH = re.compile(r"^/v1/kyc/[^/]+/documents(/front|/back|/guide)?$")
 SELFIE_PATH = re.compile(r"^/v1/kyc/[^/]+/selfie$")
 LIVENESS_PATH = re.compile(r"^/v1/kyc/[^/]+/liveness$")
 LIVENESS_FEEDBACK_PATH = re.compile(r"^/v1/kyc/[^/]+/liveness/(position|guide)$")

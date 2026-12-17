@@ -166,3 +166,41 @@ def submit_capture(db: Session, tenant: TenantContext, session_id: UUID, side: s
         quality=CaptureQuality(**assessment.scores, policy_version=assessment.policy_version),
         geometry=CaptureGeometry(**assessment.geometry), reason_codes=reasons, instructions=instructions,
         sides=sides, next_step=next_step, attempts_remaining=remaining)
+
+
+# A preview frame is smaller than the final photo: its resolution is judged on the photo itself.
+GUIDE_IGNORED = {"RESOLUTION_TOO_LOW"}
+
+
+def guide_capture(db: Session, tenant: TenantContext, session_id: UUID, side: str, data: bytes,
+                  engine: DocumentQualityEngine, limits: CaptureLimits) -> dict | JSONResponse:
+    """Live framing feedback for auto-capture: is a whole card in view, sharp and big enough?
+
+    Advisory only. Nothing is stored or audited and no attempt is used; the photo taken
+    afterwards goes through the full gate in submit_capture.
+    """
+    record = db.scalar(sa.select(KYCSession).where(KYCSession.id == session_id,
+                       KYCSession.organization_id == tenant.organization_id))
+    if record is None:
+        raise HTTPException(404, detail="Session not found.")
+    if is_expired(record, datetime.now(timezone.utc)) or record.status in TERMINAL_STATUSES:
+        return _error(409, "SESSION_CLOSED", "The session is closed. Create a new session.")
+    if record.status not in (SessionStatus.CREATED, SessionStatus.DOCUMENT_REQUIRED):
+        return _error(409, "CAPTURE_NOT_OPEN", f"Document capture is not open while the session is {record.status.value}.")
+    requirement = requirement_for(record.expected_document_type)
+    if side not in requirement.sides:
+        raise HTTPException(422, detail=f"{side} is not captured for {record.expected_document_type.value}.")
+    try:
+        capture = decode_capture(data, max_bytes=limits.max_bytes, max_pixels=limits.max_pixels)
+    except CaptureRejected as rejected:
+        return _error(422, rejected.reason_code, str(rejected))
+    assessment = engine.assess(capture, requirement.aspect_ratio)
+    reasons = [code for code in assessment.reason_codes if code not in GUIDE_IGNORED]
+    instructions = [] if not reasons else [item for item in assessment.instructions if item != "USE_HIGHER_RESOLUTION"]
+    corners = assessment.geometry.get("corners") if assessment.geometry.get("document_detected") else None
+    fill = None
+    if corners:
+        xs, ys = [x for x, _ in corners], [y for _, y in corners]
+        fill = round(max(max(xs) - min(xs), max(ys) - min(ys)), 3)
+    return {"side": side, "ready": not reasons, "detected": corners is not None, "corners": corners, "fill": fill,
+            "reason_codes": reasons, "instructions": instructions or ([] if not reasons else ["RETAKE_PHOTO"])}

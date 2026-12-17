@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -50,6 +51,22 @@ void main() {
     expect(seen.url.toString(), 'https://kyc.test/v1/kyc/s1');
     expect(seen.headers['Authorization'], 'Bearer kst_1');
     expect(seen.headers['X-Organization-ID'], 'o1');
+  });
+
+  test('document guide sends the side and one preview frame', () async {
+    late http.BaseRequest seen;
+    final api = CaptureApi(baseUrl: 'https://kyc.test', sessionId: 's1', organizationId: 'o1', token: 'kst_1',
+        client: MockClient((request) async {
+      seen = request;
+      return http.Response(jsonEncode({'ready': true, 'detected': true, 'instructions': []}), 200);
+    }));
+    final answer = await api.documentGuide('FRONT', Uint8List.fromList([0xff, 0xd8, 0xff]));
+    expect(answer['ready'], isTrue);
+    expect(seen.url.toString(), 'https://kyc.test/v1/kyc/s1/documents/guide');
+    final body = latin1.decode((seen as http.Request).bodyBytes);
+    expect(body, contains('name="side"'));
+    expect(body, contains('FRONT'));
+    expect(body, contains('name="frame"; filename="frame.jpg"'));
   });
 
   test('finds key, organization and server in pasted text', () {

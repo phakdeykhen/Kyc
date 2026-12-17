@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from kyc.db.partner_models import PartnerApiLog, PartnerAuditLog, PartnerQuota, PartnerUsage
-from kyc.partners.usage import purge_logs, service_for
+from kyc.partners.usage import counted, purge_logs, service_for
 from tests.partner_helpers import PortalCase
 
 
@@ -43,6 +43,14 @@ class PartnerUsageTests(PortalCase):
         self.assertEqual(service_for("/v1/kyc/abc/liveness/frames"), "LIVENESS")
         self.assertEqual(service_for("/v1/kyc/sessions"), "SESSION")
         self.assertEqual(service_for("/v1/document-types"), "OTHER")
+
+    def test_liveness_frames_and_device_polling_are_not_counted(self):
+        self.assertFalse(counted("/v1/kyc/{session_id}/liveness/guide", "POST", bearer=True))
+        self.assertFalse(counted("/v1/verification-sessions/{session_id}/capture-status", "GET", bearer=True))
+        self.assertFalse(counted("/v1/kyc/{session_id}", "GET", bearer=True))
+        self.assertTrue(counted("/v1/kyc/{session_id}/documents", "POST", bearer=True))
+        self.assertTrue(counted("/v1/kyc/{session_id}/liveness", "POST", bearer=True))
+        self.assertTrue(counted("/v1/kyc/{session_id}/result", "GET", bearer=False))
 
     async def test_calls_are_logged_without_secrets_and_counted(self):
         browser, _, org, key, secret = await self.setup_partner()
