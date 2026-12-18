@@ -42,6 +42,7 @@
       <p class="muted center" id="handoff-text">Scan this code with your phone's camera. Keep this page open.</p>
       <img id="handoff-qr" class="handoff-qr" alt="QR code that opens this verification on your phone" width="232" height="232" hidden>
       <button type="button" class="secondary" id="handoff-copy">Copy link</button>
+      <span class="finish-icon" id="handoff-done-icon" aria-hidden="true" hidden></span>
       <p class="muted center small" id="handoff-status" role="status"></p>
     </section>
 
@@ -95,14 +96,7 @@
         <li><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#icon-mask"/><use href="#no-ring" class="ring"/></svg><span>No mask</span></li>
         <li><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#icon-hat"/><use href="#no-ring" class="ring"/></svg><span>No hat</span></li>
       </ul>
-      <div class="tips" id="liveness-tips">
-        <p class="muted">Turn your head slowly as asked. Photos are checked, then deleted.</p>
-        <ul>
-          <li>Phone at eye level, good light.</li>
-          <li>No sunglasses, mask or hat; only you in view.</li>
-          <li>Move your head, not the phone.</li>
-        </ul>
-      </div>
+      <div class="tips" id="liveness-tips" hidden></div>
       <ol class="step-dots" id="liveness-dots" aria-label="Progress" hidden></ol>
       <div class="stage selfie-stage">
         <video id="liveness-video" playsinline muted></video>

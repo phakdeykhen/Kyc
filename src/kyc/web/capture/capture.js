@@ -813,7 +813,9 @@ function grabSmallFrame(maxWidth = 640) {
   return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
 }
 
+// The step list is not shown any more (one instruction at a time is clearer and fits small phones).
 function renderDots(current, done) {
+  if (current !== undefined) return;
   const steps = state.live.issued.steps;
   $("liveness-dots").hidden = false;
   $("liveness-dots").replaceChildren(...steps.map((step, index) => {
@@ -962,7 +964,7 @@ async function runLiveness() {
     method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   if (!issued.ok) {
     endLiveness();
-    $("liveness-tips").hidden = false;
+    $("liveness-tips").hidden = true;
     return showError(issued);
   }
   state.live = { issued: issued.body, baseline: null, baselineExtra: [], stopped: null, help: null };
@@ -985,7 +987,7 @@ async function runLiveness() {
   } catch (stop) {
     const reason = stop instanceof LivenessStop ? stop.reason : "ERROR";
     endLiveness();
-    $("liveness-tips").hidden = false;
+    $("liveness-tips").hidden = true;
     $("liveness-step").textContent = reason === "CANCELLED" ? "" : "Press I'm ready to try again.";
     if (reason === "RESTART") return runLiveness();
     if (reason === "CHALLENGE_CLOSED") {
@@ -1010,7 +1012,7 @@ async function runLiveness() {
   const result = await api(`/v1/kyc/${id}/liveness`, { method: "POST", body: form });
   endLiveness();
   if (!result.ok) {
-    $("liveness-tips").hidden = false;
+    $("liveness-tips").hidden = true;
     return showError(result);
   }
   showLiveness(result.body);
@@ -1030,7 +1032,7 @@ function showLiveness(body) {
   }));
   $("scores").replaceChildren();
   $("liveness-step").textContent = retry ? "Press I'm ready to try again." : "";
-  $("liveness-tips").hidden = !retry;
+  $("liveness-tips").hidden = true;
   if (retry) {
     $("next").textContent = `${body.attempts_remaining} attempts left.`;
   } else {
@@ -1175,6 +1177,25 @@ function showHandoff(rule) {
     if (state.mode !== "handoff") return;
     const result = await api(`/v1/verification-sessions/${state.session.session_id}/capture-status`);
     if (result.ok) $("handoff-status").textContent = HANDOFF_STATUS[result.body.status] || "In progress on your phone…";
+    if (result.ok && ["VERIFIED", "REJECTED", "MANUAL_REVIEW"].includes(result.body.status)) {
+      // Finished on the phone: replace the QR code with a clear "done" screen on this computer.
+      const km = hostedContext && hostedContext.locale === "km";
+      $("handoff-qr").hidden = true;
+      $("handoff-copy").hidden = true;
+      $("handoff-done-icon").hidden = false;
+      $("handoff").classList.add("final", result.body.status === "REJECTED" ? "bad" : "good");
+      $("handoff-title").textContent = result.body.status === "REJECTED" ? (km ? "មិនអាចបញ្ចប់បានទេ" : "We couldn't finish")
+        : (km ? "អ្នករួចរាល់ហើយ" : "You're all set");
+      $("handoff-text").textContent = result.body.status === "MANUAL_REVIEW"
+        ? (km ? "បានបញ្ចប់នៅលើទូរស័ព្ទ។ អ្នកត្រួតពិនិត្យកំពុងពិនិត្យ។" : "Finished on your phone. A reviewer is checking it.")
+        : (km ? "បានបញ្ចប់នៅលើទូរស័ព្ទ។" : "Finished on your phone.");
+      $("handoff-status").textContent = "";
+      if (hostedContext && hostedContext.return_url) {
+        $("return-link").href = hostedContext.return_url;
+        $("return-link").hidden = false;
+      }
+      return;
+    }
     if (!result.ok || !["VERIFIED", "REJECTED", "MANUAL_REVIEW", "EXPIRED", "CANCELLED"].includes(result.body.status)) setTimeout(poll, 4000);
   };
   poll();
