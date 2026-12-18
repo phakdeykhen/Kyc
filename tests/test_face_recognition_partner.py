@@ -1,6 +1,7 @@
 """Partner face recognition: sandbox registry, camera flow, scenarios, API, quotas, superadmin controls."""
 
 from uuid import UUID
+import json
 import unittest
 
 import sqlalchemy as sa
@@ -270,6 +271,17 @@ class FaceRecognitionPortalTests(PortalCase):
             code, guided, _ = await call(self.app, f"/v1/face-recognition/sessions/{session['id']}/preview", "POST",
                                          raw=raw, content_type=content_type, headers=headers)
             self.assertEqual((code, guided["movement"]["step"], guided["movement"]["state"]), (200, moving, expected), guided)
+        # Later frames send the measured baseline pose instead of the baseline frames: same answer, smaller upload.
+        pose_text = json.dumps(guided["movement"]["baseline_pose"])
+        raw, content_type = multipart({"step": "1", "baseline_pose": pose_text},
+                                      [("frame", "m.png", "image/png", self.engine_fake.frame(real_head(moving), 1, 3))])
+        code, again, _ = await call(self.app, f"/v1/face-recognition/sessions/{session['id']}/preview", "POST",
+                                    raw=raw, content_type=content_type, headers=headers)
+        self.assertEqual((code, again["movement"]["state"]), (200, "DONE"), again)
+        raw, content_type = multipart({"step": "1", "baseline_pose": "[1, 2]"}, [("frame", "m.png", "image/png", frame)])
+        code, bad, _ = await call(self.app, f"/v1/face-recognition/sessions/{session['id']}/preview", "POST",
+                                  raw=raw, content_type=content_type, headers=headers)
+        self.assertEqual((code, bad["reason_code"]), (422, "BASELINE_UNUSABLE"), bad)
         raw, content_type = multipart({"step": "0"}, [("frame", "m.png", "image/png", frame), *baseline])
         code, refused, _ = await call(self.app, f"/v1/face-recognition/sessions/{session['id']}/preview", "POST",
                                       raw=raw, content_type=content_type, headers=headers)

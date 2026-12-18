@@ -402,7 +402,7 @@ def _decode(caller: Caller, data: bytes) -> Image.Image:
 
 
 def preview(caller: Caller, session_id: UUID, data: bytes, step: int | None = None,
-            baseline: list[bytes] | None = None) -> dict:
+            baseline: list[bytes] | None = None, baseline_pose: str | None = None) -> dict:
     """Live feedback for one frame. Nothing is stored and it is not counted as usage.
 
     Without `step` it is positioning feedback. With `step` (a movement step of the challenge) and the
@@ -413,7 +413,7 @@ def preview(caller: Caller, session_id: UUID, data: bytes, step: int | None = No
     if _expire_if_due(row) or row.status != "CREATED":
         raise refuse(caller, 409, "SESSION_NOT_CAPTURING", "This session is no longer accepting frames.")
     steps = tuple(row.challenge_steps)
-    if step is not None and (not 0 < step < len(steps) or not baseline):
+    if step is not None and (not 0 < step < len(steps) or not (baseline or baseline_pose)):
         raise refuse(caller, 422, "FRAME_STEP_INVALID",
                      "step must be a movement step of this session's challenge and needs the step 0 baseline frames.")
     values, _ = load_settings(caller.db, caller.partner_id)
@@ -422,7 +422,7 @@ def preview(caller: Caller, session_id: UUID, data: bytes, step: int | None = No
     try:
         faces = engine.detect(image)
         if step is not None:
-            return _movement_preview(caller, engine, image, faces, steps[step], baseline)
+            return _movement_preview(caller, engine, image, faces, steps[step], baseline, baseline_pose)
     except FaceEngineUnavailable:
         raise refuse(caller, 503, "FACE_ENGINE_UNAVAILABLE", "The face engine is not available. Try again later.") from None
     quality = assess_face_quality(image, faces, policy=quality_policy(values))
@@ -444,9 +444,16 @@ def preview(caller: Caller, session_id: UUID, data: bytes, step: int | None = No
     return {"state": state, "reason_codes": failures, "instructions": list(quality.instructions), "face_box": box}
 
 
-def _movement_preview(caller: Caller, engine, image, faces, step: str, baseline: list[bytes]) -> dict:
+def _movement_preview(caller: Caller, engine, image, faces, step: str, baseline: list[bytes] | None,
+                      baseline_pose: str | None = None) -> dict:
+    """The baseline comes as frames (measured here) or as the pose an earlier answer returned. The pose is
+    taken as given: this is advisory feedback, and capture measures the uploaded frames again."""
+    if not baseline and baseline_pose:
+        neutral = _parse_pose(caller, baseline_pose)
+    else:
+        neutral = None
     samples = []
-    for data in baseline:
+    for data in baseline or []:
         frontal = engine.detect(_decode(caller, data))
         if len(frontal) != 1:
             raise refuse(caller, 422, "BASELINE_UNUSABLE", "Each baseline frame must show exactly one face.")
@@ -468,12 +475,30 @@ def _movement_preview(caller: Caller, engine, image, faces, step: str, baseline:
             "POSITION_REQUIRED" if any(code in POSITION_REASONS for code in failures) else "QUALITY_INSUFFICIENT", None)
         if visible.accepted:
             try:
-                advice = guide_movement(median_pose(samples), pose(faces[0].landmarks), step, caller.state.liveness_policy)
-                movement = {"step": step, "state": advice.state, "progress": advice.progress}
+                neutral = neutral or median_pose(samples)
+                advice = guide_movement(neutral, pose(faces[0].landmarks), step, caller.state.liveness_policy)
+                movement = {"step": step, "state": advice.state, "progress": advice.progress, "baseline_pose": _pose_list(neutral)}
             except ValueError:
                 state, instructions = "QUALITY_INSUFFICIENT", ["FACE_CAMERA"]
     return {"state": state, "reason_codes": failures, "instructions": instructions, "face_box": box,
             "movement": movement or {"step": step, "state": "NOT_VISIBLE", "progress": 0.0}}
+
+
+def _pose_list(sample) -> list[float]:
+    return [round(float(value), 5) for value in (sample.a, sample.b, sample.aspect, sample.scale, *sample.centre)]
+
+
+def _parse_pose(caller: Caller, text: str):
+    import json
+    import math
+    from kyc.liveness.geometry import PoseSample
+    try:
+        values = [float(value) for value in json.loads(text)]
+    except (ValueError, TypeError):
+        values = []
+    if len(values) != 6 or not all(math.isfinite(value) for value in values) or values[3] <= 0:
+        raise refuse(caller, 422, "BASELINE_UNUSABLE", "baseline_pose must be the six numbers an earlier answer returned.")
+    return PoseSample(values[0], values[1], values[2], values[3], (values[4], values[5]))
 
 
 def _summarize_quality(assessment) -> dict:

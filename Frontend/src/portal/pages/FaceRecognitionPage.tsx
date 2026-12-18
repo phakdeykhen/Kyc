@@ -10,6 +10,11 @@ import type { Environment } from "../types";
 
 const BASE = "/api/partner/face-recognition";
 const VOICE_KEY = "kyc-face-recognition-voice";
+const AUTO_KEY = "kyc-face-recognition-auto";
+// Automatic (front desk) mode: how long a result stays up at least, and how long a person who stays in
+// front of the camera keeps their result before they are checked again.
+const AUTO_RESULT_MS = 4000;
+const AUTO_STAY_MS = 30000;
 
 export type ResultStatus = "MATCHED" | "NO_MATCH" | "AMBIGUOUS" | "LIVENESS_FAILED" | "POOR_QUALITY" | "MANUAL_REVIEW" | "TECHNICAL_ERROR";
 
@@ -34,7 +39,8 @@ interface RecognitionSession {
 }
 interface Preview {
   state: "NO_FACE" | "MULTIPLE_FACES" | "POSITION_REQUIRED" | "QUALITY_INSUFFICIENT" | "FACE_DETECTED"; reason_codes: string[]; instructions: string[];
-  movement?: { step: string; state: "DONE" | "HOLDING" | "KEEP_GOING" | "WRONG_DIRECTION" | "NOT_VISIBLE"; progress: number } | null;
+  movement?: { step: string; state: "DONE" | "HOLDING" | "KEEP_GOING" | "WRONG_DIRECTION" | "NOT_VISIBLE"; progress: number;
+    baseline_pose?: number[] | null } | null;
 }
 interface HistoryRow {
   id: string; reference_id: string; environment: Environment; source: string; status: string; result_status: ResultStatus | null;
@@ -48,10 +54,11 @@ interface MockIdentity {
 }
 
 /** The camera states the page can be in, in the order a person meets them. */
-type Phase = "not_connected" | "permission" | "ready" | "detecting" | "face_detected" | "position" | "quality" | "liveness"
+type Phase = "not_connected" | "permission" | "ready" | "waiting" | "detecting" | "face_detected" | "position" | "quality" | "liveness"
   | "searching" | "result" | "error";
 const PHASE_TEXT: Record<Phase, string> = {
   not_connected: "Camera not connected", permission: "Waiting for camera permission", ready: "Camera ready",
+  waiting: "Waiting for the next person",
   detecting: "Detecting face…", face_detected: "Face detected — hold still", position: "Adjust your position",
   quality: "Image quality is not good enough", liveness: "Liveness check in progress", searching: "Searching authorized identities…",
   result: "Done", error: "Technical error",
@@ -69,6 +76,27 @@ const STEP_HINT: Record<string, string> = {
   LOOK_UP: "Slowly tilt your chin up", LOOK_DOWN: "Slowly tilt your chin down",
 };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A tiny grey thumbnail of the current video frame, kept in the browser. Comparing two of them tells
+ *  whether anything moved, so an empty room needs no server calls. */
+function thumbnail(video: HTMLVideoElement | null, canvas: HTMLCanvasElement): Uint8Array | null {
+  if (!video || video.readyState < 2 || !video.videoWidth) return null;
+  canvas.width = 32;
+  canvas.height = 24;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return null;
+  context.drawImage(video, 0, 0, 32, 24);
+  const { data } = context.getImageData(0, 0, 32, 24);
+  const grey = new Uint8Array(32 * 24);
+  for (let i = 0; i < grey.length; i += 1) grey[i] = (data[i * 4] * 3 + data[i * 4 + 1] * 6 + data[i * 4 + 2]) / 10;
+  return grey;
+}
+/** Share of thumbnail pixels that changed noticeably (0 to 1). */
+function changed(a: Uint8Array, b: Uint8Array): number {
+  let count = 0;
+  for (let i = 0; i < a.length; i += 1) if (Math.abs(a[i] - b[i]) > 18) count += 1;
+  return count / a.length;
+}
 const errorText = (caught: unknown) => (caught as Error).message || "That did not work. Try again.";
 
 /** Speaks the welcome line on this device only; nothing is recorded or sent anywhere. */
@@ -168,102 +196,197 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
     if (voice) announce(session);
   }, [voice]);
 
+  /** A new recognition session; in automatic mode no claimed name is used. */
+  const newSession = (withName: boolean) =>
+    post<RecognitionSession>(`${BASE}/sessions`, { environment, claimed_name: withName ? claimedName.trim() || null : null });
+
+  const previewFrame = async (sessionId: string, frame: Blob, extra?: (form: FormData) => void) => {
+    const form = new FormData();
+    form.append("frame", frame, "frame.jpg");
+    extra?.(form);
+    return upload<Preview>(`${BASE}/sessions/${sessionId}/preview?environment=${environment}`, form);
+  };
+
+  // While nobody is there the page only watches for movement, in the browser. A server check is made
+  // when something moves, and every few seconds in case a person stands very still.
+  const motionCanvas = useRef<HTMLCanvasElement | null>(null);
+  const lastSent = useRef<Uint8Array | null>(null);
+  const motion = async (alive: () => boolean) => {
+    motionCanvas.current ??= document.createElement("canvas");
+    const since = Date.now();
+    while (alive()) {
+      const now = thumbnail(camera.videoRef.current, motionCanvas.current);
+      if (!now) { await sleep(300); continue; }
+      const before = lastSent.current;
+      if (!before || changed(before, now) > 0.04 || Date.now() - since > 5000) { lastSent.current = now; return true; }
+      await sleep(250);
+    }
+    return false;
+  };
+
+  /** Waits until two frames in a row show one usable face. `waiting`: no time limit and a calm
+   *  "waiting for the next person" state while nobody is there (automatic mode). */
+  const position = async (session: RecognitionSession, alive: () => boolean, waiting: boolean) => {
+    let good = 0;
+    const deadline = waiting ? Infinity : Date.now() + 45000;
+    const expires = new Date(session.expires_at).getTime() - 15000;
+    while (good < 2) {
+      if (!alive()) return false;
+      if (Date.now() > deadline) throw new Error("No usable face was found in time. Check the lighting and try again.");
+      if (Date.now() > expires) return false;  // the session is about to expire: the caller starts a new one
+      if (waiting && good === 0 && !(await motion(alive))) return false;
+      const tick = Date.now();
+      const frame = await camera.grab(640, 0.8);
+      if (!frame) { await sleep(250); continue; }
+      const preview = await previewFrame(session.id, frame);
+      if (!alive()) return false;
+      const instruction = preview.instructions[0] ?? preview.reason_codes[0];
+      if (preview.state === "FACE_DETECTED") { good += 1; setPhase("face_detected"); setHint(""); }
+      else {
+        good = 0;
+        setHint(preview.state === "NO_FACE" ? "" : preview.state === "MULTIPLE_FACES" ? "Only one person may be in front of the camera."
+          : instruction ? humanize(instruction) : "");
+        setPhase(preview.state === "NO_FACE" ? (waiting ? "waiting" : "detecting")
+          : preview.state === "QUALITY_INSUFFICIENT" ? "quality" : "position");
+      }
+      await sleep((waiting && preview.state === "NO_FACE" ? 400 : 250) - (Date.now() - tick));
+    }
+    return true;
+  };
+
+  /** The head-movement challenge, capture and search for one positioned person. */
+  const challenge = async (session: RecognitionSession, alive: () => boolean): Promise<RecognitionSession | null> => {
+    setPhase("liveness");
+    setHint("");
+    const frames: { index: number; blob: Blob }[] = [];
+    for (const [index, item] of session.challenge_steps.entries()) {
+      if (!alive()) return null;
+      setStep({ index, total: session.challenge_steps.length, text: STEP_HINT[item.step] ?? item.instruction });
+      if (index === 0) {
+        // The person is already centred (checked above): three frontal frames are the baseline.
+        for (let taken = 0; taken < 3;) {
+          if (!alive()) return null;
+          const frame = await camera.grabFresh(960, 0.9);
+          if (frame) { frames.push({ index, blob: frame.blob }); taken += 1; }
+          await sleep(100);
+        }
+        continue;
+      }
+      // Movement steps: wait until the server sees the movement in two frames in a row, so the person
+      // moves at their own pace. The baseline photos go up once; after that only their measured pose.
+      const baseline = frames.filter((frame) => frame.index === 0).map((frame) => frame.blob);
+      let neutral: number[] | null = null;
+      let held: Blob[] = [];
+      const stepDeadline = Date.now() + 20000;
+      while (held.length < 2) {
+        if (!alive()) return null;
+        if (Date.now() > stepDeadline) throw new Error("The movement was not seen in time. Move your head slowly, keep your whole face visible, and try again.");
+        const tick = Date.now();
+        const frame = await camera.grabFresh(720, 0.85);
+        if (!frame) { await sleep(150); continue; }
+        const pose = neutral;
+        const preview = await previewFrame(session.id, frame.blob, (form) => {
+          form.append("step", String(index));
+          if (pose) form.append("baseline_pose", JSON.stringify(pose));
+          else baseline.forEach((blob, i) => form.append("baseline", blob, `baseline-${i}.jpg`));
+        });
+        if (!alive()) return null;
+        const movement = preview.movement;
+        if (movement?.baseline_pose) neutral = movement.baseline_pose;
+        if (movement?.state === "DONE") {
+          held = [...held, frame.blob];
+          setHint(held.length < 2 ? "Movement seen. Hold it." : "");
+        } else {
+          held = [];
+          setHint(movement?.state === "WRONG_DIRECTION" ? "Other way: follow the instruction."
+            : movement?.state === "NOT_VISIBLE" ? humanize(preview.instructions[0] ?? preview.reason_codes[0] ?? "FACE_CAMERA")
+            : movement && movement.progress > 0 ? "Keep going, slowly." : "");
+        }
+        await sleep(220 - (Date.now() - tick));
+      }
+      held.forEach((blob) => frames.push({ index, blob }));
+    }
+    if (!alive()) return null;
+    setStep(null);
+    const form = new FormData();
+    frames.forEach((frame, i) => form.append("frames", frame.blob, `frame-${i}.jpg`));
+    form.append("steps", frames.map((frame) => frame.index).join(","));
+    const captured = await upload<RecognitionSession>(`${BASE}/sessions/${session.id}/capture?environment=${environment}`, form);
+    if (!alive()) return null;
+    if (captured.status === "COMPLETED") return captured;
+    setPhase("searching");
+    const decided = await post<RecognitionSession>(`${BASE}/sessions/${session.id}/verify?environment=${environment}`);
+    return alive() ? decided : null;
+  };
+
+  /** Waits until nobody is in front of the camera (two empty frames), or until the same person has
+   *  stayed AUTO_STAY_MS. Uses the next person's session, which is returned for reuse. */
+  const awaitLeave = async (alive: () => boolean): Promise<RecognitionSession | null> => {
+    let session = await newSession(false);
+    let empty = 0;
+    const until = Date.now() + AUTO_STAY_MS;
+    while (alive() && empty < 2 && Date.now() < until) {
+      if (Date.now() > new Date(session.expires_at).getTime() - 15000) session = await newSession(false);
+      const tick = Date.now();
+      const frame = await camera.grab(480, 0.75);
+      if (frame) {
+        const preview = await previewFrame(session.id, frame);
+        empty = preview.state === "NO_FACE" ? empty + 1 : 0;
+      }
+      await sleep(500 - (Date.now() - tick));
+    }
+    return alive() ? session : null;
+  };
+
   const run = async () => {
     const run = ++runRef.current;
     const alive = () => run === runRef.current;
     setError("");
     setResult(null);
     try {
-      const session = await post<RecognitionSession>(`${BASE}/sessions`, { environment, claimed_name: claimedName.trim() || null });
-      // 1. Positioning: preview frames until two consecutive frames show one usable face.
+      const session = await newSession(true);
       setPhase("detecting");
-      let good = 0;
-      const deadline = Date.now() + 45000;
-      while (good < 2) {
-        if (!alive()) return;
-        if (Date.now() > deadline) throw new Error("No usable face was found in time. Check the lighting and try again.");
-        const frame = await camera.grab(720, 0.85);
-        if (!frame) { await sleep(300); continue; }
-        const form = new FormData();
-        form.append("frame", frame, "preview.jpg");
-        const preview = await upload<Preview>(`${BASE}/sessions/${session.id}/preview?environment=${environment}`, form);
-        if (!alive()) return;
-        const instruction = preview.instructions[0] ?? preview.reason_codes[0];
-        setHint(instruction ? humanize(instruction) : "");
-        if (preview.state === "FACE_DETECTED") { good += 1; setPhase("face_detected"); }
-        else {
-          good = 0;
-          setPhase(preview.state === "NO_FACE" ? "detecting" : preview.state === "QUALITY_INSUFFICIENT" ? "quality" : "position");
-          if (preview.state === "MULTIPLE_FACES") setHint("Only one person may be in front of the camera.");
-        }
-        await sleep(450);
+      if (!(await position(session, alive, false))) {
+        if (alive()) throw new Error("The session expired. Try again.");
+        return;
       }
-      // 2. Active liveness: a few fresh frames per challenge step.
-      setPhase("liveness");
-      setHint("");
-      const frames: { index: number; blob: Blob }[] = [];
-      for (const [index, item] of session.challenge_steps.entries()) {
-        if (!alive()) return;
-        setStep({ index, total: session.challenge_steps.length, text: STEP_HINT[item.step] ?? item.instruction });
-        if (index === 0) {
-          // The person is already centred (checked above): three frontal frames are the baseline.
-          await sleep(300);
-          for (let taken = 0; taken < 3;) {
-            if (!alive()) return;
-            const frame = await camera.grabFresh(960, 0.9);
-            if (frame) { frames.push({ index, blob: frame.blob }); taken += 1; }
-            await sleep(150);
-          }
-          continue;
-        }
-        // Movement steps: wait until the server sees the movement in two frames in a row, so the
-        // person can move at their own pace instead of racing a timer.
-        const baseline = frames.filter((frame) => frame.index === 0).map((frame) => frame.blob);
-        let held: Blob[] = [];
-        const stepDeadline = Date.now() + 20000;
-        while (held.length < 2) {
-          if (!alive()) return;
-          if (Date.now() > stepDeadline) throw new Error("The movement was not seen in time. Move your head slowly, keep your whole face visible, and try again.");
-          const tick = Date.now();
-          const frame = await camera.grabFresh(960, 0.9);
-          if (!frame) { await sleep(200); continue; }
-          const form = new FormData();
-          form.append("frame", frame.blob, "frame.jpg");
-          form.append("step", String(index));
-          baseline.forEach((blob, i) => form.append("baseline", blob, `baseline-${i}.jpg`));
-          const preview = await upload<Preview>(`${BASE}/sessions/${session.id}/preview?environment=${environment}`, form);
-          if (!alive()) return;
-          const movement = preview.movement;
-          if (movement?.state === "DONE") {
-            held = [...held, frame.blob];
-            setHint(held.length < 2 ? "Movement seen. Hold it." : "");
-          } else {
-            held = [];
-            setHint(movement?.state === "WRONG_DIRECTION" ? "Other way: follow the instruction."
-              : movement?.state === "NOT_VISIBLE" ? humanize(preview.instructions[0] ?? preview.reason_codes[0] ?? "FACE_CAMERA")
-              : movement && movement.progress > 0 ? "Keep going, slowly." : "");
-          }
-          await sleep(350 - (Date.now() - tick));
-        }
-        held.forEach((blob) => frames.push({ index, blob }));
-      }
-      if (!alive()) return;
-      setStep(null);
-      const form = new FormData();
-      frames.forEach((frame, i) => form.append("frames", frame.blob, `frame-${i}.jpg`));
-      form.append("steps", frames.map((frame) => frame.index).join(","));
-      const captured = await upload<RecognitionSession>(`${BASE}/sessions/${session.id}/capture?environment=${environment}`, form);
-      if (!alive()) return;
-      if (captured.status === "COMPLETED") { finish(captured); return; }
-      // 3. Search authorized identities.
-      setPhase("searching");
-      const decided = await post<RecognitionSession>(`${BASE}/sessions/${session.id}/verify?environment=${environment}`);
-      if (alive()) finish(decided);
+      const decided = await challenge(session, alive);
+      if (decided && alive()) finish(decided);
     } catch (caught) {
       if (!alive()) return;
       setStep(null);
       setPhase("error");
       setError(errorText(caught));
+    }
+  };
+
+  /** Front desk: wait for a person, check and announce them, clear the result when they leave, repeat. */
+  const runAuto = async () => {
+    const run = ++runRef.current;
+    const alive = () => run === runRef.current;
+    let next: RecognitionSession | null = null;
+    while (alive()) {
+      try {
+        setError("");
+        setResult(null);
+        setStep(null);
+        setPhase("waiting");
+        const session = next ?? await newSession(false);
+        next = null;
+        if (!(await position(session, alive, true))) continue;  // expired while nobody came: new session
+        const decided = await challenge(session, alive);
+        if (!decided || !alive()) continue;
+        finish(decided);
+        await sleep(AUTO_RESULT_MS);
+        next = await awaitLeave(alive);
+      } catch (caught) {
+        if (!alive()) return;
+        setStep(null);
+        setPhase("error");
+        setError(errorText(caught));
+        await sleep(AUTO_RESULT_MS);
+        next = null;
+      }
     }
   };
 
@@ -273,16 +396,34 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
     setResult(null);
     setError("");
     setHint("");
+    setStep(null);
     setPhase(camera.state === "live" ? "ready" : "not_connected");
   };
 
-  const busy = ["detecting", "face_detected", "position", "quality", "liveness", "searching"].includes(phase);
+  const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) === "on");
+  const toggleAuto = () => {
+    setAuto((current) => {
+      localStorage.setItem(AUTO_KEY, current ? "off" : "on");
+      return !current;
+    });
+  };
+  const live = camera.state === "live";
+  const runAutoRef = useRef(runAuto);
+  runAutoRef.current = runAuto;
+  useEffect(() => {
+    if (!auto || !live || !capabilities.available) return;
+    runAutoRef.current();
+    return () => { runRef.current += 1; };
+  }, [auto, live, capabilities.available]);
+
+  const busy = !auto && ["detecting", "face_detected", "position", "quality", "liveness", "searching"].includes(phase);
+  const working = ["waiting", "detecting", "face_detected", "position", "quality", "liveness", "searching"].includes(phase);
   return (
     <div className="p-grid p-grid-2" style={{ alignItems: "start" }}>
       <div className="p-card p-card-pad p-stack" style={{ gap: 12 }}>
         <div className="p-between">
           <strong>Camera</strong>
-          <span className={`p-badge ${phase === "error" ? "danger" : phase === "result" || phase === "face_detected" ? "success" : busy ? "accent" : ""}`}>
+          <span className={`p-badge ${phase === "error" ? "danger" : phase === "result" || phase === "face_detected" ? "success" : working ? "accent" : ""}`}>
             <span className="dot" />{PHASE_TEXT[phase]}
           </span>
         </div>
@@ -304,18 +445,24 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
             </div>
           )}
         </div>
-        {hint && busy && <Alert tone="warning">{hint}</Alert>}
+        {hint && working && <Alert tone="warning">{hint}</Alert>}
         {camera.error && <Alert tone="danger" title="Camera">{camera.error}</Alert>}
         {error && <ErrorAlert error={error} />}
         <Field label="Claimed name" optional hint="Compared with the matched record separately. A similar name is never proof of identity.">
-          <input className="p-input" value={claimedName} maxLength={200} onChange={(event) => setClaimedName(event.target.value)} disabled={busy} />
+          <input className="p-input" value={claimedName} maxLength={200} onChange={(event) => setClaimedName(event.target.value)} disabled={busy || auto} />
         </Field>
         <div className="p-row">
           {camera.state !== "live"
             ? <button className="p-btn primary" onClick={() => camera.start()} disabled={camera.state === "starting"}><Camera size={14} />Start camera</button>
             : <button className="p-btn" onClick={() => { reset(); camera.stop(); }}><CameraOff size={14} />Stop camera</button>}
-          <button className="p-btn primary" disabled={camera.state !== "live" || busy || !capabilities.available} onClick={run}>
-            {busy ? <Spinner /> : <ScanFace size={14} />}{busy ? "Working…" : "Recognize face"}
+          {!auto && (
+            <button className="p-btn primary" disabled={camera.state !== "live" || busy || !capabilities.available} onClick={run}>
+              {busy ? <Spinner /> : <ScanFace size={14} />}{busy ? "Working…" : "Recognize face"}
+            </button>
+          )}
+          <button className={`p-btn${auto ? " primary" : ""}`} onClick={() => { reset(); toggleAuto(); }} aria-pressed={auto}
+                  title="Front desk: recognize each person who comes to the camera, and clear the result when they leave">
+            <UserCheck size={14} />Automatic {auto ? "on" : "off"}
           </button>
           <button className="p-btn ghost" onClick={toggleVoice} aria-pressed={voice} title="Speak a welcome after a verified match">
             {voice ? <Volume2 size={14} /> : <VolumeX size={14} />}Voice {voice ? "on" : "off"}
@@ -326,7 +473,10 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
         </p>
       </div>
       <div className="p-stack" style={{ gap: 12 }}>
-        {result ? <ResultCard session={result} onRetry={reset} />
+        {result ? <ResultCard session={result} onRetry={auto ? undefined : reset} />
+          : auto ? <Empty icon={<UserCheck size={32} />} title={live ? "Waiting for the next person" : "Start the camera"}>
+              Automatic mode: when a person faces the camera they are checked with a short head movement and, if found, greeted by name.
+              The result clears when they leave.</Empty>
           : <Empty icon={<UserCheck size={32} />} title="No result yet">Start the camera, then select Recognize face. The person follows a short head-movement check.</Empty>}
       </div>
     </div>
