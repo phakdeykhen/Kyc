@@ -33,8 +33,7 @@
 
     <section class="panel" id="capture" aria-labelledby="capture-title" hidden>
       <h1 id="capture-title">2. Capture <span id="side-label">FRONT</span></h1>
-      <p class="muted center hosted-only" id="capture-lead">Make sure every detail on the photo is visible and easy to read.</p>
-      <ol class="sides" id="sides"></ol>
+            <ol class="sides" id="sides"></ol>
       <div class="stage">
         <video id="video" playsinline muted></video>
         <div class="frame" id="frame" aria-hidden="true"><span></span></div>
@@ -42,18 +41,18 @@
       </div>
       <label class="consent">
         <input type="checkbox" id="document-consent">
-        <span>I consent to processing photos of my identity document and the details read from it to verify my identity. They are encrypted and subject to this session's retention policy.</span>
+        <span>I agree to the use of my ID photos and details to verify my identity. They are encrypted.</span>
       </label>
       <div class="actions">
         <button type="button" class="primary" id="shoot" disabled>Take photo</button>
         <label class="secondary file">Upload a photo<input type="file" id="file" accept="image/jpeg,image/png,image/webp"></label>
       </div>
-      <p class="muted small">Place the document on a plain, darker surface. Keep all four corners inside the frame, avoid glare, and hold the phone parallel to the document.</p>
+      <p class="muted small">Dark plain surface · all 4 corners in the frame · no glare</p>
     </section>
 
     <section class="panel" id="selfie" aria-labelledby="selfie-title" hidden>
       <h1 id="selfie-title">3. Capture your face</h1>
-      <p class="muted">Use a recent photo of yourself. Face the camera, keep both eyes visible, remove anything covering your face, and use even light.</p>
+      <p class="muted">Face the camera with both eyes visible, in even light.</p>
       <div class="stage selfie-stage">
         <video id="selfie-video" playsinline muted></video>
         <div class="frame face-frame" id="selfie-frame" aria-hidden="true"><span></span></div>
@@ -61,24 +60,22 @@
       </div>
       <label class="consent">
         <input type="checkbox" id="biometric-consent">
-        <span>I consent to processing my face photo and creating encrypted biometric templates to compare my selfie with my identity document. The photo and templates are subject to this session's retention policy.</span>
+        <span>I agree to the use of my face photo to match it with my ID. Face data is encrypted.</span>
       </label>
       <div class="actions">
         <button type="button" class="primary" id="selfie-shoot" disabled>Take selfie</button>
         <label class="secondary file" id="selfie-upload-label">Upload a selfie<input type="file" id="selfie-file" accept="image/jpeg,image/png,image/webp" disabled></label>
       </div>
-      <p class="muted small">The outline helps you position your face. Photo quality and face comparison are checked after submission.</p>
+      
     </section>
 
     <section class="panel" id="liveness" aria-labelledby="liveness-title" hidden>
       <h1 id="liveness-title">4. Show that you are present</h1>
       <div class="tips" id="liveness-tips">
-        <p class="muted">You'll be asked to move your head in a few directions, one at a time. Each step moves on as soon as you've done it. Photos from this step are checked and then discarded.</p>
+        <p class="muted">Turn your head slowly as asked. Photos are checked, then deleted.</p>
         <ul>
-          <li>Look at your camera and hold the phone at eye level.</li>
-          <li>Use light that isn't too dim or too bright.</li>
-          <li>Keep your eyes, nose and mouth visible: no sunglasses, mask or hat.</li>
-          <li>Make sure nobody else, and no photo of a face, is in view.</li>
+          <li>Phone at eye level, good light.</li>
+          <li>No sunglasses, mask or hat; only you in view.</li>
           <li>Move your head, not the phone.</li>
         </ul>
       </div>
@@ -109,7 +106,7 @@
     <section class="panel" id="processing" aria-labelledby="processing-title" hidden>
       <span class="spinner hosted-only" aria-hidden="true"></span>
       <h1 id="processing-title">Checking your document</h1>
-      <p id="processing-info" class="muted" role="status">Please wait while your document is processed.</p>
+      <p id="processing-info" class="muted" role="status">This takes about a minute.</p>
       <button type="button" class="secondary" id="refresh-session">Check progress</button>
     </section>
 
@@ -123,7 +120,7 @@
     </section>
     <a class="panel" id="return-link" hidden>Return to the service</a>
   </main>
-  <p id="hosted-recovery">Connection lost? Reload this page to continue while your capture token is valid.</p>
+  <p id="hosted-recovery">Connection lost? Reload this page to continue.</p>
   <script src="/verify-assets/capture.js"></script>
 </body>
 </html>

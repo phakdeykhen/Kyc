@@ -32,7 +32,10 @@ interface RecognitionSession {
   provider: string; simulated: boolean; scenario: string | null; processing_ms: number; error_code: string | null; review_status: string;
   created_at: string; completed_at: string | null; expires_at: string;
 }
-interface Preview { state: "NO_FACE" | "MULTIPLE_FACES" | "POSITION_REQUIRED" | "QUALITY_INSUFFICIENT" | "FACE_DETECTED"; reason_codes: string[]; instructions: string[] }
+interface Preview {
+  state: "NO_FACE" | "MULTIPLE_FACES" | "POSITION_REQUIRED" | "QUALITY_INSUFFICIENT" | "FACE_DETECTED"; reason_codes: string[]; instructions: string[];
+  movement?: { step: string; state: "DONE" | "HOLDING" | "KEEP_GOING" | "WRONG_DIRECTION" | "NOT_VISIBLE"; progress: number } | null;
+}
 interface HistoryRow {
   id: string; reference_id: string; environment: Environment; source: string; status: string; result_status: ResultStatus | null;
   reason_codes: string[]; provider: string; simulated: boolean; scenario: string | null; processing_ms: number;
@@ -202,14 +205,47 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
       for (const [index, item] of session.challenge_steps.entries()) {
         if (!alive()) return;
         setStep({ index, total: session.challenge_steps.length, text: STEP_HINT[item.step] ?? item.instruction });
-        await sleep(index === 0 ? 400 : 1600);
-        let taken = 0;
-        const stepDeadline = Date.now() + 4000;
-        while (taken < 3 && Date.now() < stepDeadline) {
-          const frame = await camera.grabFresh(960, 0.9);
-          if (frame) { frames.push({ index, blob: frame.blob }); taken += 1; }
-          await sleep(180);
+        if (index === 0) {
+          // The person is already centred (checked above): three frontal frames are the baseline.
+          await sleep(300);
+          for (let taken = 0; taken < 3;) {
+            if (!alive()) return;
+            const frame = await camera.grabFresh(960, 0.9);
+            if (frame) { frames.push({ index, blob: frame.blob }); taken += 1; }
+            await sleep(150);
+          }
+          continue;
         }
+        // Movement steps: wait until the server sees the movement in two frames in a row, so the
+        // person can move at their own pace instead of racing a timer.
+        const baseline = frames.filter((frame) => frame.index === 0).map((frame) => frame.blob);
+        let held: Blob[] = [];
+        const stepDeadline = Date.now() + 20000;
+        while (held.length < 2) {
+          if (!alive()) return;
+          if (Date.now() > stepDeadline) throw new Error("The movement was not seen in time. Move your head slowly, keep your whole face visible, and try again.");
+          const tick = Date.now();
+          const frame = await camera.grabFresh(960, 0.9);
+          if (!frame) { await sleep(200); continue; }
+          const form = new FormData();
+          form.append("frame", frame.blob, "frame.jpg");
+          form.append("step", String(index));
+          baseline.forEach((blob, i) => form.append("baseline", blob, `baseline-${i}.jpg`));
+          const preview = await upload<Preview>(`${BASE}/sessions/${session.id}/preview?environment=${environment}`, form);
+          if (!alive()) return;
+          const movement = preview.movement;
+          if (movement?.state === "DONE") {
+            held = [...held, frame.blob];
+            setHint(held.length < 2 ? "Movement seen. Hold it." : "");
+          } else {
+            held = [];
+            setHint(movement?.state === "WRONG_DIRECTION" ? "Other way: follow the instruction."
+              : movement?.state === "NOT_VISIBLE" ? humanize(preview.instructions[0] ?? preview.reason_codes[0] ?? "FACE_CAMERA")
+              : movement && movement.progress > 0 ? "Keep going, slowly." : "");
+          }
+          await sleep(350 - (Date.now() - tick));
+        }
+        held.forEach((blob) => frames.push({ index, blob }));
       }
       if (!alive()) return;
       setStep(null);

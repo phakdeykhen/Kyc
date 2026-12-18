@@ -259,6 +259,21 @@ class FaceRecognitionPortalTests(PortalCase):
         code, preview, _ = await call(self.app, f"/v1/face-recognition/sessions/{session['id']}/preview", "POST", raw=raw,
                                       content_type=content_type, headers=headers)
         self.assertEqual((code, preview["state"]), (200, "FACE_DETECTED"), preview)
+        self.assertIsNone(preview.get("movement"))
+        # During a movement step the page asks whether a frame shows the movement before keeping it.
+        moving = session["challenge_steps"][1]["step"]
+        baseline = [("baseline", f"b{i}.png", "image/png", self.engine_fake.frame(real_head("LOOK_STRAIGHT"), 1, 3))
+                    for i in range(2)]
+        for pose_name, expected in (("LOOK_STRAIGHT", "KEEP_GOING"), (moving, "DONE")):
+            raw, content_type = multipart({"step": "1"}, [("frame", "m.png", "image/png",
+                                                           self.engine_fake.frame(real_head(pose_name), 1, 3)), *baseline])
+            code, guided, _ = await call(self.app, f"/v1/face-recognition/sessions/{session['id']}/preview", "POST",
+                                         raw=raw, content_type=content_type, headers=headers)
+            self.assertEqual((code, guided["movement"]["step"], guided["movement"]["state"]), (200, moving, expected), guided)
+        raw, content_type = multipart({"step": "0"}, [("frame", "m.png", "image/png", frame), *baseline])
+        code, refused, _ = await call(self.app, f"/v1/face-recognition/sessions/{session['id']}/preview", "POST",
+                                      raw=raw, content_type=content_type, headers=headers)
+        self.assertEqual((code, refused["reason_code"]), (422, "FRAME_STEP_INVALID"), refused)
         frames = self.frames([item["step"] for item in session["challenge_steps"]], 3)
         raw, content_type = multipart({"steps": ",".join(str(index) for index, _ in frames)},
                                       [("frames", f"f{i}.png", "image/png", data) for i, (_, data) in enumerate(frames)])

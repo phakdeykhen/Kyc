@@ -106,6 +106,17 @@ class PreviewResult(BaseModel):
     reason_codes: list[str]
     instructions: list[str] = Field(description="What to tell the person, e.g. MOVE_CLOSER, FIND_MORE_LIGHT.")
     face_box: list[float] | None = Field(description="[x, y, width, height] as fractions of the frame, when one face is found.")
+    movement: "MovementPreview | None" = Field(default=None, description="Only when `step` was sent: whether this frame shows that movement.")
+
+
+class MovementPreview(BaseModel):
+    step: str = Field(description="The challenge step, e.g. TURN_LEFT or LOOK_UP.")
+    state: Literal["DONE", "HOLDING", "KEEP_GOING", "WRONG_DIRECTION", "NOT_VISIBLE"] = Field(
+        description="DONE: the movement is shown; keep this frame for capture. NOT_VISIBLE: the face could not be judged.")
+    progress: float = Field(description="0 to 1, in quarter steps, for a progress indicator.")
+
+
+PreviewResult.model_rebuild()
 
 
 class HistoryItem(BaseModel):
@@ -207,9 +218,10 @@ def portal_start(body: PortalSessionStart, portal: PartnerPortal):
 @portal_router.post("/sessions/{session_id}/preview")
 @coded
 def portal_preview(session_id: UUID, portal: PartnerPortal, frame: Annotated[UploadFile, File()],
-                   environment: Environment = "SANDBOX"):
+                   environment: Environment = "SANDBOX", step: Annotated[int | None, Form()] = None,
+                   baseline: Annotated[list[UploadFile] | None, File()] = None):
     caller = fr.portal_caller(portal, environment)
-    return fr.preview(caller, session_id, _frames([frame], None, caller.state.settings.max_selfie_bytes)[0][1])
+    return _preview(caller, session_id, frame, step, baseline)
 
 
 @portal_router.post("/sessions/{session_id}/capture")
@@ -317,11 +329,23 @@ def api_start(body: SessionStart, request: Request, tenant: RecognitionWriter, d
                  response_model=PreviewResult, responses={key: ERRORS[key] for key in (404, 409, 413, 422, 503)})
 @coded
 def api_preview(session_id: UUID, request: Request, tenant: RecognitionWriter, db: Database,
-                frame: Annotated[UploadFile, File(description="One JPEG or PNG camera frame.")]):
+                frame: Annotated[UploadFile, File(description="One JPEG or PNG camera frame.")],
+                step: Annotated[int | None, Form(description="Optional: a movement step index of the challenge (1 or more).")] = None,
+                baseline: Annotated[list[UploadFile] | None, File(description="With step: the step 0 frames you will upload.")] = None):
     """Optional. Call about twice a second while the person positions themselves, and start the challenge
-    after FACE_DETECTED. The frame is checked in memory and discarded."""
+    after FACE_DETECTED. During a movement step, send `step` and the step 0 `baseline` frames too, and keep
+    the frames whose `movement.state` is DONE (two in a row) for capture. Frames are checked in memory and discarded."""
     caller = fr.api_caller(db, request, tenant)
-    return fr.preview(caller, session_id, _frames([frame], None, caller.state.settings.max_selfie_bytes)[0][1])
+    return _preview(caller, session_id, frame, step, baseline)
+
+
+def _preview(caller, session_id: UUID, frame: UploadFile, step: int | None, baseline: list[UploadFile] | None):
+    limit = caller.state.settings.max_selfie_bytes
+    if baseline and len(baseline) > 3:
+        raise fr.Refusal(422, "FRAME_COUNT_INVALID", "Send at most 3 baseline frames.")
+    data = _frames([frame], None, limit)[0][1]
+    frontal = [item for _, item in _frames(baseline, None, limit)] if baseline else None
+    return fr.preview(caller, session_id, data, step, frontal)
 
 
 @api_router.post("/sessions/{session_id}/capture", summary="Upload the challenge frames: quality and liveness checks",

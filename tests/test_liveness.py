@@ -434,6 +434,26 @@ class GuidanceTests(unittest.TestCase):
             self.assertFalse(quality.accepted)
             self.assertIn(instruction, quality.instructions)
 
+    def test_chin_movement_is_not_refused_for_framing_while_the_features_stay_in_view(self):
+        # Lifting the chin toward a laptop camera moves the face up the frame: the selfie's centring and
+        # box-edge rules refused those frames and reset the step again and again.
+        engine = FrameEngine()
+        shifted = tuple((x, y - 200) for x, y in real_head("LOOK_UP"))
+        image = Image.open(BytesIO(engine.frame(shifted))).convert("RGB")
+        face = engine.detect(image)[0]
+        selfie = assess_face_quality(image, [face])
+        self.assertTrue({"FACE_OFF_CENTER", "FACE_CROPPED"} & set(selfie.reason_codes))
+        quality = movement_visibility(image, face)
+        self.assertTrue(quality.accepted, quality.reason_codes)
+        self.assertNotIn("CENTER_FACE", quality.instructions)
+        self.assertNotIn("MOVE_BACK", quality.instructions)
+        # A face whose eyes leave the picture is still refused.
+        gone = tuple((x, y - 235) for x, y in real_head("LOOK_UP"))
+        image = Image.open(BytesIO(engine.frame(gone))).convert("RGB")
+        quality = movement_visibility(image, engine.detect(image)[0])
+        self.assertFalse(quality.accepted)
+        self.assertIn("FACE_CROPPED", quality.reason_codes)
+
     def test_expected_turn_is_not_rejected_by_the_frontal_pose_gate(self):
         # A small camera roll changes the frontal-quality score, even while a
         # genuine turn has clear, usable landmarks and remains in the frame.

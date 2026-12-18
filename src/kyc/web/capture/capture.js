@@ -246,7 +246,7 @@ function renderSideRows(progress) {
     const name = document.createElement("strong");
     name.textContent = sideName(side);
     const status = document.createElement("small");
-    status.textContent = done ? "Uploaded" : side === state.current ? "Take a photo or upload one below" : "Next";
+    status.textContent = done ? "Uploaded" : side === state.current ? "Now" : "Next";
     text.append(name, status);
     item.append(thumb, text);
     return item;
@@ -474,26 +474,76 @@ function liveHints(time, version) {
     // Exposure and focus only; whether a document is in frame is decided server-side.
     let hint = state.mode === "liveness" ? "Light and focus OK. Press Start, then follow each instruction."
       : state.mode === "selfie" ? (HOSTED ? "Light and focus OK. Center your face, then tap the shutter." : "Light and focus OK. Center your face in the oval and look at the camera.")
-      : "Light and focus OK. Fit the card in the frame: the photo is taken automatically.";
-    if (mean < 60) hint = TEXT.MORE_LIGHT;
-    else if (mean > 225) hint = TEXT.LESS_LIGHT;
-    else if (sharpness < 40) hint = TEXT.HOLD_STILL;
+      : "Fit the card in the frame.";
+    let lightOk = true;
+    if (mean < 60) { hint = TEXT.MORE_LIGHT; lightOk = false; }
+    else if (mean > 225) { hint = TEXT.LESS_LIGHT; lightOk = false; }
+    else if (sharpness < 40) { hint = TEXT.HOLD_STILL; lightOk = false; }
     if (!state.live && !state.docGuide) {  // while a guided check runs, its own feedback owns the hint
       cameraElement("hint").textContent = hint;
-      cameraElement("frame").classList.toggle("good", hint.startsWith("Light and focus OK"));
+      // A green document frame means "ready to take": only the server's guide says that.
+      cameraElement("frame").classList.toggle("good", lightOk && state.mode !== "document");
     }
   }
   requestAnimationFrame((nextTime) => liveHints(nextTime, version));
 }
 
 function grabFrame(maxSide = 0, quality = 0.92) {
+  if (state.mode === "document") {
+    const still = snapshot();
+    return still ? encode(still, still.width, still.height, maxSide, quality) : Promise.resolve(null);
+  }
   const video = cameraElement("video");
   if (!video.videoWidth || !video.videoHeight) return Promise.resolve(null);
-  const scale = maxSide ? Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight)) : 1;
+  return encode(video, video.videoWidth, video.videoHeight, maxSide, quality);
+}
+
+/** JPEG of a video frame, canvas or image, scaled down so its long side is at most maxSide (0: full size). */
+function encode(source, width, height, maxSide = 0, quality = 0.92) {
+  const scale = maxSide ? Math.min(1, maxSide / Math.max(width, height)) : 1;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
-  canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+  canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
+  canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+}
+
+/** The document camera frame at full resolution, cut to the part shown on screen.
+ *  Phones held upright give a portrait stream, and the preview (object-fit: cover) shows only its middle:
+ *  judging the whole frame would find table edges or hands the person cannot see, and refuse the photo
+ *  as cropped. The frame is kept so the one the guide approved is the one uploaded. */
+function snapshot() {
+  const video = cameraElement("video");
+  const width = video.videoWidth, height = video.videoHeight;
+  if (!width || !height) return null;
+  const boxWidth = video.clientWidth || width, boxHeight = video.clientHeight || height;
+  const scale = Math.max(boxWidth / width, boxHeight / height);
+  const cropWidth = Math.min(width, Math.round(boxWidth / scale)), cropHeight = Math.min(height, Math.round(boxHeight / scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = cropWidth; canvas.height = cropHeight;
+  canvas.getContext("2d").drawImage(video, (width - cropWidth) / 2, (height - cropHeight) / 2, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
+  return canvas;
+}
+
+// Uploads must be JPEG, PNG or WebP. iPhone photos are often HEIC, and photos are often far larger than
+// needed: anything else, or anything over UPLOAD_MAX_SIDE, is redrawn as a JPEG first. The browser applies
+// the photo's EXIF orientation when it draws it.
+const UPLOAD_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const UPLOAD_MAX_SIDE = 3000;
+async function uploadable(file) {
+  const known = UPLOAD_TYPES.includes(file.type);
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.decoding = "async";
+    image.src = url;
+    await image.decode();
+    if (known && Math.max(image.naturalWidth, image.naturalHeight) <= UPLOAD_MAX_SIDE) return file;
+    return (await encode(image, image.naturalWidth, image.naturalHeight, UPLOAD_MAX_SIDE, 0.92)) || file;
+  } catch (error) {
+    return file;  // this browser cannot open it either: the server explains which formats work
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 // Auto-capture: the server's document guide finds the card in a small preview frame and says when a
@@ -504,12 +554,14 @@ let autoRun = 0;
 async function autoCapture(version) {
   const run = ++autoRun;
   let streak = 0;
+  let approved = null;
   const alive = () => run === autoRun && version === state.cameraVersion && state.stream && state.mode === "document";
   while (alive()) {
     const tick = Date.now();
     const side = state.current;
     if (side && !state.busy && $("document-consent").checked && (await recordDocumentConsent()) && alive()) {
-      const frame = await grabFrame(AUTO.previewSide, 0.8);
+      const still = snapshot();
+      const frame = still && await encode(still, still.width, still.height, AUTO.previewSide, 0.8);
       const form = new FormData();
       form.append("side", side);
       form.append("frame", frame, "frame.jpg");
@@ -518,6 +570,7 @@ async function autoCapture(version) {
       if (result && result.ok && side === state.current && !state.busy) {
         const body = result.body;
         streak = body.ready ? streak + 1 : 0;
+        if (body.ready) approved = still;
         state.docGuide = true;
         cameraElement("frame").classList.toggle("good", body.ready);
         cameraElement("hint").textContent = body.ready ? "Hold still…"
@@ -526,7 +579,9 @@ async function autoCapture(version) {
         if (streak >= AUTO.readyFrames) {
           streak = 0;
           cameraElement("hint").textContent = "Taking the photo…";
-          await submit(await grabFrame());
+          // Upload the very frame the guide just approved, not a new one: a hand-held phone moves in between.
+          await submit(await encode(approved, approved.width, approved.height));
+          approved = null;
           if (side === state.current) await wait(AUTO.pauseAfterRetakeMs);  // rejected: let the person adjust first
         }
       } else if (result && !result.ok && [409, 429].includes(result.status)) {
@@ -984,15 +1039,15 @@ $("liveness-start").addEventListener("click", runLiveness);
 $("liveness-retry-step").addEventListener("click", () => closeHelp("retry"));
 $("liveness-restart").addEventListener("click", () => stopLiveness("RESTART"));
 $("liveness-cancel").addEventListener("click", () => stopLiveness("CANCELLED"));
-$("file").addEventListener("change", (event) => {
+$("file").addEventListener("change", async (event) => {
   const [file] = event.target.files;
   event.target.value = "";
-  if (file) submit(file);
+  if (file) submit(await uploadable(file));
 });
-$("selfie-file").addEventListener("change", (event) => {
+$("selfie-file").addEventListener("change", async (event) => {
   const [file] = event.target.files;
   event.target.value = "";
-  if (file) submitSelfie(file);
+  if (file) submitSelfie(await uploadable(file));
 });
 window.addEventListener("pagehide", () => { stopPolling(); stopCamera(); });
 
@@ -1058,7 +1113,7 @@ if (HOSTED) (async function loadHostedSession() {
     const englishTitles = { "selfie-title": "Take a selfie", "liveness-title": "Movement check", "processing-title": "Verifying your ID",
       "shoot": "Take photo", "selfie-shoot": "Take selfie" };
     for (const [id, label] of Object.entries(englishTitles)) $(id).textContent = label;
-    $("selfie-title").nextElementSibling.textContent = "Hold your phone at eye level, about an arm's length away. Keep both eyes visible and use even light.";
+    $("selfie-title").nextElementSibling.textContent = "Phone at eye level, an arm's length away. Both eyes visible.";
     if (hostedContext.locale === "km") {
       const labels = { "selfie-title": "ថតរូបមុខរបស់អ្នក", "liveness-title": "បញ្ជាក់ថាអ្នកកំពុងនៅទីនេះ",
         "processing-title": "កំពុងពិនិត្យឯកសាររបស់អ្នក", "result-title": "លទ្ធផល", "shoot": "ថតរូបឯកសារ",
@@ -1066,8 +1121,8 @@ if (HOSTED) (async function loadHostedSession() {
         "refresh-session": "ពិនិត្យស្ថានភាព", "return-link": "ត្រឡប់ទៅប្រព័ន្ធដើម", "liveness-restart": "ចាប់ផ្តើមម្តងទៀត",
         "hosted-recovery": "ប្រសិនបើការតភ្ជាប់ដាច់ សូមផ្ទុកទំព័រនេះឡើងវិញ ដើម្បីបន្តមុនពេលតំណផុតកំណត់។" };
       for (const [id, label] of Object.entries(labels)) $(id).textContent = label;
-      $("document-consent").parentElement.querySelector("span").textContent = "ខ្ញុំយល់ព្រមឱ្យប្រើរូបថតឯកសារ និងព័ត៌មានក្នុងឯកសារ ដើម្បីផ្ទៀងផ្ទាត់អត្តសញ្ញាណរបស់ខ្ញុំ។ ទិន្នន័យត្រូវបានអ៊ិនគ្រីប និងរក្សាទុកតាមគោលការណ៍របស់វគ្គនេះ។";
-      $("biometric-consent").parentElement.querySelector("span").textContent = "ខ្ញុំយល់ព្រមឱ្យប្រើរូបថតមុខ និងទិន្នន័យជីវមាត្រដែលបានអ៊ិនគ្រីប ដើម្បីប្រៀបធៀបមុខរបស់ខ្ញុំជាមួយឯកសារអត្តសញ្ញាណ។";
+      $("document-consent").parentElement.querySelector("span").textContent = "ខ្ញុំយល់ព្រមឱ្យប្រើរូបថតឯកសារ ដើម្បីផ្ទៀងផ្ទាត់អត្តសញ្ញាណរបស់ខ្ញុំ។ ទិន្នន័យត្រូវបានអ៊ិនគ្រីប។";
+      $("biometric-consent").parentElement.querySelector("span").textContent = "ខ្ញុំយល់ព្រមឱ្យប្រើរូបថតមុខ ដើម្បីប្រៀបធៀបជាមួយឯកសាររបស់ខ្ញុំ។ ទិន្នន័យត្រូវបានអ៊ិនគ្រីប។";
       OUTCOMES.VERIFIED = { css: "ok", text: "អត្តសញ្ញាណត្រូវបានផ្ទៀងផ្ទាត់", next: "បានបញ្ចប់។ អ្នកអាចត្រឡប់ទៅប្រព័ន្ធដើមបាន។" };
       OUTCOMES.MANUAL_REVIEW = { css: "retry", text: "ព័ត៌មានរបស់អ្នកកំពុងត្រូវបានត្រួតពិនិត្យ", next: "បុគ្គលិកនឹងពិនិត្យការផ្ទៀងផ្ទាត់របស់អ្នក។" };
       OUTCOMES.REJECTED = { css: "retry", text: "មិនអាចផ្ទៀងផ្ទាត់អត្តសញ្ញាណបានទេ", next: "សូមទាក់ទងប្រព័ន្ធដែលបានផ្ញើតំណនេះឱ្យអ្នក។" };

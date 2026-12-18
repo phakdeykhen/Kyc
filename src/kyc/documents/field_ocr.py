@@ -194,21 +194,29 @@ def _read_rows(ocr, image: Image.Image, adapter, lines: list[OCRLine]) -> list[O
             regions[name].append(box)
             isolated = card_rows.isolate(image, row, box)
             crops[(name, position)] = isolated
-            for variant, source in preprocessing_variants(isolated):
+            for rank, (variant, source) in enumerate(preprocessing_variants(isolated)):
                 for model, mode in _passes(name, languages):
-                    jobs.append((name, position, f"{variant}/{model[0].replace('/', '_')}/psm{mode}", source, model, mode))
+                    jobs.append((rank, name, position, f"{variant}/{model[0].replace('/', '_')}/psm{mode}", source, model, mode))
 
     def run(job):
-        name, position, label, source, model, mode = job
+        _, name, position, label, source, model, mode = job
         reads = ocr.read_region(source, (0.0, 0.0, 1.0, 1.0), model, mode=mode)
         text = " ".join(line.text for line in reads)
         # Only a field's first row starts with its label.
         return name, position, label, _strip_label(text if position == 0 else " " + text), \
             min((line.confidence for line in reads), default=0.0)
 
-    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as pool:
-        results = list(pool.map(run, jobs))
     neural = _line_model_reads(ocr, crops)
+    # Each Tesseract pass is a separate process (~0.15 s to start on the shared 2-vCPU server, before
+    # reading), and a card has ~90 of them. The unprocessed crop is read first; a row whose passes agree
+    # with a confident line-model reading needs no more, because combine_line_model then keeps that
+    # reading whatever the other variants say. Every other row gets all variants, voted together as before.
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as pool:
+        results = list(pool.map(run, [job for job in jobs if job[0] == 0]))
+        settled = {(name, position) for name, position in crops
+                   if _readers_agree(name, [result for result in results if result[:2] == (name, position)],
+                                     neural.get((name, position)), position)}
+        results += pool.map(run, [job for job in jobs if job[0] > 0 and job[1:3] not in settled])
     tagged = []
     for name, boxes in regions.items():
         parts = [combine_line_model(vote_field(name, [(label, text, confidence) for field, index, label, text, confidence
@@ -235,6 +243,19 @@ DATE_ROWS = {"date_of_birth": 1, "validity": 2}  # row -> number of dates printe
 # On real card rows the neural line model (kyc.ocr.khmer_line_model) was right every time it scored
 # at least this; its misreads (a wrong vowel in a name) scored below it.
 LINE_MODEL_TRUSTED = 0.90
+
+
+def _readers_agree(name: str, results: list, neural: tuple[str, float] | None, position: int) -> bool:
+    """True when at least two Tesseract passes and a trusted line-model reading give the same row text."""
+    if neural is None or neural[1] < LINE_MODEL_TRUSTED:
+        return False
+    value = khmer.khmer_text(_strip_label(neural[0] if position == 0 else " " + neural[0])).value
+    if not value:
+        return False
+    voted = vote_field(name, [(label, text, confidence) for _, _, label, text, confidence in results], (0.0, 0.0, 1.0, 1.0))
+    tesseract = khmer.khmer_text(voted.text).value if voted.text else None
+    return "KHMER_MULTIPASS_AGREED" in voted.notes and bool(tesseract) \
+        and "".join(tesseract.split()) == "".join(value.split())
 
 
 def _line_model_reads(ocr, crops: dict) -> dict:
@@ -306,11 +327,21 @@ def _read_date_rows(ocr, image: Image.Image, assigned: dict, languages: set[str]
         readings = []
         isolated = card_rows.isolate(image, rows[0], box)
         neural = _line_model_reads(ocr, {(name, 0): isolated}).get((name, 0))
-        if neural and neural[1] >= LINE_MODEL_TRUSTED:
+        trusted = bool(neural and neural[1] >= LINE_MODEL_TRUSTED)
+        if neural and trusted:
             # A confident neural read counts as three passes: on real cards it read dates Tesseract's passes split on.
             readings += [(f"line_model/{index}", neural[0]) for index in range(3)]
         elif neural:
             readings.append(("line_model", neural[0]))
+
+        def votes_of(texts) -> dict[tuple[str, ...], int]:
+            counted: dict[tuple[str, ...], int] = {}
+            for _, text in texts:
+                dates = tuple(parsed.value for _, parsed in khmer.find_dates(text) if parsed.value)
+                if len(dates) == expected:
+                    counted[dates] = counted.get(dates, 0) + 1
+            return counted
+
         for variant, source in preprocessing_variants(isolated)[:5]:
             for model in models:
                 text = " ".join(line.text for line in ocr.read_region(source, (0.0, 0.0, 1.0, 1.0), model, mode=7))
@@ -318,11 +349,12 @@ def _read_date_rows(ocr, image: Image.Image, assigned: dict, languages: set[str]
                 if hasattr(ocr, "reread"):
                     digits, _ = ocr.reread(source, (0.0, 0.0, 1.0, 1.0), model, alphabet, mode=7)
                     readings.append((f"{variant}/digits", digits))
-        votes: dict[tuple[str, ...], int] = {}
-        for _, text in readings:
-            dates = tuple(parsed.value for _, parsed in khmer.find_dates(text) if parsed.value)
-            if len(dates) == expected:
-                votes[dates] = votes.get(dates, 0) + 1
+            so_far = votes_of(readings)
+            # Each pass is a separate Tesseract process. Once two passes confirm a trusted line-model reading
+            # and none disagrees, the remaining variants cannot change which dates are reported.
+            if trusted and len(so_far) == 1 and next(iter(so_far.values())) >= 5:
+                break
+        votes = votes_of(readings)
         if not votes:
             continue
         ranked = sorted(votes.items(), key=lambda item: -item[1])

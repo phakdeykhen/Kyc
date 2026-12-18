@@ -48,7 +48,8 @@ from kyc.db.partner_models import (Partner, PartnerApiLog, PartnerEnvironment, P
 from kyc.domain.enums import CheckResult
 from kyc.engines.capture_quality import CaptureRejected, decode_capture
 from kyc.liveness import challenge as liveness_challenge
-from kyc.liveness.active import assess as assess_liveness
+from kyc.liveness.active import assess as assess_liveness, guide as guide_movement, movement_visibility
+from kyc.liveness.geometry import median_pose, pose
 from kyc.partners import khmer_names
 from kyc.partners.context import clear_platform, enter_environment, set_partner, set_platform
 from kyc.partners.service import audit, aware, environment_or_404
@@ -400,16 +401,28 @@ def _decode(caller: Caller, data: bytes) -> Image.Image:
     return Image.fromarray(capture.pixels)
 
 
-def preview(caller: Caller, session_id: UUID, data: bytes) -> dict:
-    """Live positioning feedback for one frame. Nothing is stored and it is not counted as usage."""
+def preview(caller: Caller, session_id: UUID, data: bytes, step: int | None = None,
+            baseline: list[bytes] | None = None) -> dict:
+    """Live feedback for one frame. Nothing is stored and it is not counted as usage.
+
+    Without `step` it is positioning feedback. With `step` (a movement step of the challenge) and the
+    frontal frames already captured for step 0 as `baseline`, it also says whether this frame shows
+    the movement, using the same rule as the liveness check on capture, so a page can wait for the
+    movement instead of photographing on a timer. Advisory only: capture judges the frames again."""
     row = _session(caller, session_id)
     if _expire_if_due(row) or row.status != "CREATED":
         raise refuse(caller, 409, "SESSION_NOT_CAPTURING", "This session is no longer accepting frames.")
+    steps = tuple(row.challenge_steps)
+    if step is not None and (not 0 < step < len(steps) or not baseline):
+        raise refuse(caller, 422, "FRAME_STEP_INVALID",
+                     "step must be a movement step of this session's challenge and needs the step 0 baseline frames.")
     values, _ = load_settings(caller.db, caller.partner_id)
     engine = _engine(caller)
     image = _decode(caller, data)
     try:
         faces = engine.detect(image)
+        if step is not None:
+            return _movement_preview(caller, engine, image, faces, steps[step], baseline)
     except FaceEngineUnavailable:
         raise refuse(caller, 503, "FACE_ENGINE_UNAVAILABLE", "The face engine is not available. Try again later.") from None
     quality = assess_face_quality(image, faces, policy=quality_policy(values))
@@ -429,6 +442,38 @@ def preview(caller: Caller, session_id: UUID, data: bytes) -> dict:
         x, y, width, height = faces[0].bbox
         box = [round(x / image.width, 4), round(y / image.height, 4), round(width / image.width, 4), round(height / image.height, 4)]
     return {"state": state, "reason_codes": failures, "instructions": list(quality.instructions), "face_box": box}
+
+
+def _movement_preview(caller: Caller, engine, image, faces, step: str, baseline: list[bytes]) -> dict:
+    samples = []
+    for data in baseline:
+        frontal = engine.detect(_decode(caller, data))
+        if len(frontal) != 1:
+            raise refuse(caller, 422, "BASELINE_UNUSABLE", "Each baseline frame must show exactly one face.")
+        try:
+            samples.append(pose(frontal[0].landmarks))
+        except ValueError:
+            raise refuse(caller, 422, "BASELINE_UNUSABLE", "A baseline frame's face could not be measured.") from None
+    box = None
+    if len(faces) == 1:
+        x, y, width, height = faces[0].bbox
+        box = [round(x / image.width, 4), round(y / image.height, 4), round(width / image.width, 4), round(height / image.height, 4)]
+    if len(faces) != 1:
+        state, failures, instructions, movement = ("MULTIPLE_FACES" if faces else "NO_FACE"), [], [], None
+    else:
+        visible = movement_visibility(image, faces[0])
+        failures = [code for code in visible.reason_codes if code not in UNVERIFIED_REASONS]
+        instructions = list(visible.instructions)
+        state, movement = ("FACE_DETECTED", None) if visible.accepted else (
+            "POSITION_REQUIRED" if any(code in POSITION_REASONS for code in failures) else "QUALITY_INSUFFICIENT", None)
+        if visible.accepted:
+            try:
+                advice = guide_movement(median_pose(samples), pose(faces[0].landmarks), step, caller.state.liveness_policy)
+                movement = {"step": step, "state": advice.state, "progress": advice.progress}
+            except ValueError:
+                state, instructions = "QUALITY_INSUFFICIENT", ["FACE_CAMERA"]
+    return {"state": state, "reason_codes": failures, "instructions": instructions, "face_box": box,
+            "movement": movement or {"step": step, "state": "NOT_VISIBLE", "progress": 0.0}}
 
 
 def _summarize_quality(assessment) -> dict:

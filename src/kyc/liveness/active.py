@@ -102,11 +102,31 @@ def movement_visibility(image: Image.Image, face: FaceDetection) -> FaceAssessme
     Predicted landmarks still cannot establish eye visibility or lack of occlusion.
     """
     quality = assess_face_quality(image, [face])
-    reasons = tuple(code for code in quality.reason_codes if code != "FACE_POSE_UNACCEPTABLE")
+    reasons = [code for code in quality.reason_codes if code != "FACE_POSE_UNACCEPTABLE"]
+    # Tilting the head moves the face up or down in the frame and stretches its box: a person lifting
+    # their chin toward a laptop camera was refused frame after frame ("center your face", "move back"),
+    # which reset the step. Framing is not evidence of liveness; what movement needs is the eyes, nose
+    # and mouth in view, so the selfie's centring and box-edge rules give way to that.
+    if {"FACE_OFF_CENTER", "FACE_CROPPED"} & set(reasons) and _landmarks_in_view(image, face):
+        reasons = [code for code in reasons if code not in ("FACE_OFF_CENTER", "FACE_CROPPED")]
     failures = set(reasons).difference(UNVERIFIED_REASONS)
     instructions = tuple(instruction for instruction in quality.instructions
-                         if instruction != "FACE_CAMERA" or "FACE_LANDMARKS_UNRELIABLE" in failures)
-    return replace(quality, accepted=not failures, reason_codes=reasons, instructions=instructions)
+                         if (instruction != "FACE_CAMERA" or "FACE_LANDMARKS_UNRELIABLE" in failures)
+                         and (instruction not in ("CENTER_FACE", "MOVE_BACK")
+                              or failures & {"FACE_OFF_CENTER", "FACE_CROPPED", "FACE_TOO_CLOSE", "FACE_OUTSIDE_IMAGE",
+                                             "FACE_NOT_DETECTED"}))
+    return replace(quality, accepted=not failures, reason_codes=tuple(reasons), instructions=instructions)
+
+
+# Movement frames: every landmark at least this far (share of the image size) inside the frame edge.
+LANDMARK_EDGE_MARGIN = 0.04
+
+
+def _landmarks_in_view(image: Image.Image, face: FaceDetection) -> bool:
+    width, height = image.size
+    return all(width * LANDMARK_EDGE_MARGIN <= x <= width * (1 - LANDMARK_EDGE_MARGIN)
+               and height * LANDMARK_EDGE_MARGIN <= y <= height * (1 - LANDMARK_EDGE_MARGIN)
+               for x, y in face.landmarks)
 
 
 def _retry(reasons, steps=(), instructions=("FOLLOW_EACH_INSTRUCTION",), metrics=None) -> LivenessOutcome:

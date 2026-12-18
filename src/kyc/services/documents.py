@@ -10,6 +10,7 @@ Raw OCR text and field values are PII: they never enter checks or audit logs.
 """
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 import logging
@@ -153,24 +154,32 @@ class DocumentProcessor:
             languages = self.languages
             if layout and layout.ocr_languages and set(layout.ocr_languages) <= self.ocr.available_languages():
                 languages = layout.ocr_languages  # e.g. Latin-script foreign documents need no Khmer model
-            read = (self.ocr.read_region(prepared, viz, languages) if viz and hasattr(self.ocr, "read_region")
-                    else self.ocr.read_lines(prepared, languages))
-            if not light and layout and layout.khmer_field_regions and viz and hasattr(self.ocr, "read_region"):
-                # Sparse text localization recovers rows that security patterns hide from block segmentation.
-                seen = {line.text for line in read}
-                read += [line for line in self.ocr.read_region(prepared, viz, languages, mode=11) if line.text not in seen]
-                read.sort(key=lambda line: (line.bbox[1], line.bbox[0]))
-            refinement = getattr(adapter, "numeric_refinement", None)
-            installed = installed_languages(refinement.languages, self.ocr.available_languages()) if refinement else None
-            if not light and refinement and installed:
-                read = refine_numeric_words(self.ocr, prepared, read, replace(refinement, languages=installed))
             region = layout.mrz_regions.get(side) if layout else None
             if layout and getattr(layout, "mrz_on_front", False):
                 # Either upload may be the MRZ side, so both get the MRZ pass (Phase 18 real-card test).
                 region = layout.mrz_regions.get("FRONT")
-            if not light and region and hasattr(self.ocr, "read_region"):
+            sparse = not light and layout and layout.khmer_field_regions and viz and hasattr(self.ocr, "read_region")
+            mrz_pass = not light and region and hasattr(self.ocr, "read_region")
+            # The block, sparse and MRZ passes read the same image independently. Each is a Tesseract process,
+            # so they run side by side (both vCPUs on the shared server) and are combined in the original order.
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                block = pool.submit(self.ocr.read_region, prepared, viz, languages) if viz and hasattr(self.ocr, "read_region") \
+                    else pool.submit(self.ocr.read_lines, prepared, languages)
+                sparse_read = pool.submit(self.ocr.read_region, prepared, viz, languages, mode=11) if sparse else None
                 # Dedicated MRZ pass: ICAO alphabet only, so '<' fillers survive.
-                read = read + read_mrz_lines(self.ocr, prepared, region)
+                mrz_read = pool.submit(read_mrz_lines, self.ocr, prepared, region) if mrz_pass else None
+                read = block.result()
+                if sparse_read is not None:
+                    # Sparse text localization recovers rows that security patterns hide from block segmentation.
+                    seen = {line.text for line in read}
+                    read += [line for line in sparse_read.result() if line.text not in seen]
+                    read.sort(key=lambda line: (line.bbox[1], line.bbox[0]))
+                refinement = getattr(adapter, "numeric_refinement", None)
+                installed = installed_languages(refinement.languages, self.ocr.available_languages()) if refinement else None
+                if not light and refinement and installed:
+                    read = refine_numeric_words(self.ocr, prepared, read, replace(refinement, languages=installed))
+                if mrz_read is not None:
+                    read = read + mrz_read.result()
             lines[side] = read
             if index == 0 and layout and getattr(layout, "mrz_on_front", False):
                 first = adapter.classify(read, side)
