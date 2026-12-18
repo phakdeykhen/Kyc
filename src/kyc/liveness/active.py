@@ -44,6 +44,11 @@ class ActiveLivenessPolicy:
     # even 40° changes b by under 0.05 while its eye/mouth aspect changes by over 50%, which the planar
     # check flags, so 0.055 stays above what a tilted print produces.
     vertical_movement: float = 0.055
+    # How far the neutral (step 0) face may be turned sideways, judged on the median of its frames. 0.04 (≈5°)
+    # refused people looking at a laptop screen beside the camera ("Baseline not frontal") after the live check
+    # had said "Face detected". Movement is measured from this neutral pose, so a small offset does not help a
+    # spoof; positioning feedback now asks for a straight look inside this limit before the challenge starts.
+    frontal_limit: float = 0.06
     planar_deformation: float = 0.12  # eye/mouth triangle aspect change that should move the nose
     planar_invariance: float = 0.06   # …while the nose stays within this (flat-face signature)
     min_frames: int = 4
@@ -206,7 +211,7 @@ def assess(frames: list[tuple[int, Image.Image, str]], steps: tuple[str, ...], e
 
     if len(samples[0]) < policy.stable_frames_per_step:
         return _retry(["BASELINE_NOT_STABLE"], instructions=["HOLD_STILL", "LOOK_STRAIGHT"])
-    if any(abs(sample.a) > policy.movement / 2 for sample in samples[0]):
+    if abs(median_pose(samples[0]).a) > policy.frontal_limit:
         return _retry(["BASELINE_NOT_FRONTAL"], instructions=["LOOK_STRAIGHT"])
     qualities: dict[int, FaceAssessment] = {}
     for frame_number, index, image, face in detections:

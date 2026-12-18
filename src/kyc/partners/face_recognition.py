@@ -451,11 +451,21 @@ def preview(caller: Caller, session_id: UUID, data: bytes, step: int | None = No
         state = "QUALITY_INSUFFICIENT"
     else:
         state = "FACE_DETECTED"
+    instructions = list(quality.instructions)
+    if state == "FACE_DETECTED":
+        # The same straight-look rule as the liveness baseline (with a margin), so "Face detected" is never
+        # followed by "Baseline not frontal".
+        try:
+            sideways = abs(pose(faces[0].landmarks).a)
+        except ValueError:
+            sideways = 0.0
+        if sideways > caller.state.liveness_policy.frontal_limit * 0.8:
+            state, instructions = "POSITION_REQUIRED", ["LOOK_STRAIGHT"]
     box = None
     if len(faces) == 1:
         x, y, width, height = faces[0].bbox
         box = [round(x / image.width, 4), round(y / image.height, 4), round(width / image.width, 4), round(height / image.height, 4)]
-    return {"state": state, "reason_codes": failures, "instructions": list(quality.instructions), "face_box": box}
+    return {"state": state, "reason_codes": failures, "instructions": instructions, "face_box": box}
 
 
 def _movement_preview(caller: Caller, engine, image, faces, step: str, baseline: list[bytes] | None,

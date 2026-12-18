@@ -124,7 +124,7 @@ function announce(session: RecognitionSession) {
   synth.speak(utterance);
 }
 
-export function ResultCard({ session, onRetry }: { session: RecognitionSession; onRetry?: () => void }) {
+export function ResultCard({ session, onRetry, onAddPerson }: { session: RecognitionSession; onRetry?: () => void; onAddPerson?: () => void }) {
   const status = session.result_status;
   if (!status) return null;
   const identity = session.identity;
@@ -157,7 +157,12 @@ export function ResultCard({ session, onRetry }: { session: RecognitionSession; 
       {session.reason_codes.length > 0 && (
         <div className="p-tags">{session.reason_codes.map((code) => <span key={code} className="p-tag">{humanize(code)}</span>)}</div>
       )}
-      {onRetry && <div><button className="p-btn" onClick={onRetry}><RefreshCw size={14} />Start again</button></div>}
+      {(onRetry || (onAddPerson && status === "NO_MATCH")) && (
+        <div className="p-row">
+          {onAddPerson && status === "NO_MATCH" && <button className="p-btn primary" onClick={onAddPerson}><Plus size={14} />Add this person</button>}
+          {onRetry && <button className="p-btn" onClick={onRetry}><RefreshCw size={14} />Start again</button>}
+        </div>
+      )}
     </div>
   );
 }
@@ -248,7 +253,7 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
       else {
         good = 0;
         setHint(preview.state === "NO_FACE" ? "" : preview.state === "MULTIPLE_FACES" ? "Only one person may be in front of the camera."
-          : instruction ? humanize(instruction) : "");
+          : instruction ? STEP_HINT[instruction] ?? humanize(instruction) : "");
         setPhase(preview.state === "NO_FACE" ? (waiting ? "waiting" : "detecting")
           : preview.state === "QUALITY_INSUFFICIENT" ? "quality" : "position");
       }
@@ -346,6 +351,7 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
     const alive = () => run === runRef.current;
     setError("");
     setResult(null);
+    setAdded("");
     try {
       const session = await newSession(true);
       setPhase("detecting");
@@ -404,6 +410,10 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
   };
 
   const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) === "on");
+  const { can } = usePortal();
+  const canEnroll = can("face_recognition:enroll");
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState("");
   const toggleAuto = () => {
     setAuto((current) => {
       localStorage.setItem(AUTO_KEY, current ? "off" : "on");
@@ -477,7 +487,13 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
         </p>
       </div>
       <div className="p-stack" style={{ gap: 12 }}>
-        {result ? <ResultCard session={result} onRetry={auto ? undefined : reset} />
+        {adding && (
+          <AddPersonModal grab={camera.grabFresh} onClose={() => setAdding(false)}
+                          onDone={(name) => { setAdding(false); reset(); setAdded(`${name} was added. Select Recognize face to try again.`); }} />
+        )}
+        {added && !result && <Alert tone="success">{added}</Alert>}
+        {result ? <ResultCard session={result} onRetry={auto ? undefined : reset}
+                              onAddPerson={environment === "SANDBOX" && canEnroll && !auto && camera.state === "live" ? () => setAdding(true) : undefined} />
           : auto ? <Empty icon={<UserCheck size={32} />} title={live ? "Waiting for the next person" : "Start the camera"}>
               Automatic mode: when a person faces the camera they are {capabilities.liveness_required ? "checked with a short head movement" : "recognized straight away (quick check, greeting only)"} and, if found, greeted by name.
               The result clears when they leave.</Empty>
@@ -576,6 +592,66 @@ export function FaceRecognitionHistory({ environment }: { environment: Environme
 }
 
 const EMPTY_IDENTITY = { kyc_reference: "", full_name_km: "", full_name_en: "", name_variants: "", kyc_status: "VERIFIED", synthetic_data_confirmed: false };
+
+/** Sandbox: after "Not found", add the person in front of the camera as a test identity and enroll their face
+ *  from the same camera, with their explicit consent, so they can be recognized on the next try. */
+function AddPersonModal({ grab, onClose, onDone }: {
+  grab: (maxWidth?: number, quality?: number) => Promise<{ blob: Blob } | null>; onClose: () => void; onDone: (name: string) => void;
+}) {
+  const [khmer, setKhmer] = useState("");
+  const [english, setEnglish] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [testData, setTestData] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const { notice_version: notice } = await get<{ notice_version: string }>(`${BASE}/identities`);
+      const reference = `SBX-${Date.now().toString(36).toUpperCase()}`;
+      const person = await post<MockIdentity>(`${BASE}/identities`, {
+        kyc_reference: reference, full_name_km: khmer.trim(), full_name_en: english.trim() || null, name_variants: [],
+        kyc_status: "VERIFIED", synthetic_data_confirmed: testData });
+      const form = new FormData();
+      for (let i = 0; i < 3; i++) {
+        const frame = await grab(960, 0.9);
+        if (frame) form.append("frames", frame.blob, `enroll-${i}.jpg`);
+        await sleep(200);
+      }
+      if (!form.has("frames")) throw new Error("The camera did not provide a picture. Try again.");
+      form.append("consent", String(consent));
+      form.append("notice_version", notice);
+      await upload(`${BASE}/identities/${person.id}/enroll`, form);
+      onDone(english.trim() || khmer.trim());
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Add this person (sandbox)" onClose={onClose}
+           footer={<><button className="p-btn" onClick={onClose}>Cancel</button>
+             <button className="p-btn primary" disabled={!khmer.trim() || !consent || !testData || busy} onClick={save}>{busy && <Spinner />}Save and enroll face</button></>}>
+      <div className="p-stack" style={{ gap: 12 }}>
+        <Alert tone="info">The person stays in front of the camera, looking straight at it. Their face is taken from the camera when you save.</Alert>
+        <Field label="Name in Khmer" required><input className="p-input" lang="km" value={khmer} maxLength={200} onChange={(event) => setKhmer(event.target.value)} /></Field>
+        <Field label="Name in English" optional><input className="p-input" value={english} maxLength={200} onChange={(event) => setEnglish(event.target.value)} /></Field>
+        <label className="p-check">
+          <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+          <span>The person in front of the camera agrees that an encrypted face template is created for sandbox face recognition testing.
+            They can withdraw at any time, which deletes it.</span>
+        </label>
+        <label className="p-check">
+          <input type="checkbox" checked={testData} onChange={(event) => setTestData(event.target.checked)} />
+          <span>This is a test record (the person is you or a colleague), not a real customer.</span>
+        </label>
+        {error && <ErrorAlert error={error} />}
+      </div>
+    </Modal>
+  );
+}
 
 function EnrollModal({ identity, notice, onClose, onDone }: { identity: MockIdentity; notice: string; onClose: () => void; onDone: () => void }) {
   const camera = useCamera("user");
