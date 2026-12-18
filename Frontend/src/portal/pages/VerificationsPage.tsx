@@ -13,11 +13,20 @@ interface Verification {
   id: string; reference_id: string; application_id: string | null; application_name: string | null; environment: string; country: string;
   document_type: string; verification_level: string; status: string; lifecycle_status: string; final_decision: string;
   final_result: string; decision: string | null; failure_reasons: string[]; created_at: string; updated_at: string;
-  completed_at: string | null; erased: boolean;
+  completed_at: string | null; erased: boolean; version: number;
+  // Two-level review: OPS identity verification and your own customer acceptance are separate.
+  identity_verification_status: string; partner_acceptance_status: string; verification_reference_id: string;
+  verification_completed_at: string | null; review_reason: string | null;
+}
+interface Acceptance {
+  status: string; identity_verification_status: string; can_decide: boolean; allowed_statuses: string[];
+  reason_codes: Record<string, string[]>;
+  history: { id: string; status: string; reason_code: string; note: string | null; decided_by: string; identity_verification_status: string; decided_at: string }[];
 }
 interface VerificationPage {
   total: number; page: number; page_size: number; pages: number; items: Verification[];
-  summary: { total: number; verified: number; rejected: number; manual_review: number; expired: number; in_progress: number };
+  summary: { total: number; verified: number; rejected: number; manual_review: number; expired: number; in_progress: number;
+    pending_acceptance: number; resubmission_required: number; acceptance: Record<string, number> };
   applications?: { id: string; name: string }[];
 }
 interface Attempt { attempt_number: number; trigger: string; status: string; decision: string; ruleset_version: string | null; parent_session_id: string | null; started_at: string; completed_at: string | null; notes: string | null }
@@ -34,13 +43,20 @@ interface VerificationDetail extends Verification {
   timeline: { event: string; label: string; at: string }[];
   api_webhook: { api_logs: any[]; webhook_deliveries: any[] };
   support_issues: { id: string; subject: string; category: string; status: string; created_at: string; resolution_note: string | null }[];
+  acceptance: Acceptance;
+  customer_history: { id: string; current: boolean; created_at: string; identity_verification_status: string; partner_acceptance_status: string }[];
 }
 
 const PAGE_SIZE = 25;
 const LIFECYCLE: [string, string][] = [["", "Any status"], ["ACTIVE", "Created or in progress"], ["FINISHED", "Completed"], ["EXPIRED", "Expired"], ["CANCELLED", "Cancelled"], ["TECHNICAL_ERROR", "Technical error"]];
 const DECISIONS: [string, string][] = [["", "Any decision"], ["PASS", "Pass"], ["REVIEW", "Review"], ["FAIL", "Fail"], ["NOT_DECIDED", "Not decided"]];
+const IDENTITY: [string, string][] = [["", "Any identity result"], ["PENDING", "Pending"], ["PROCESSING", "Processing"], ["MANUAL_REVIEW", "In OPS review"],
+  ["RESUBMISSION_REQUIRED", "Resubmission required"], ["VERIFIED", "Verified"], ["REJECTED", "Rejected"], ["EXPIRED", "Expired"]];
+const ACCEPTANCE: [string, string][] = [["", "Any acceptance"], ["PENDING", "Awaiting my decision"], ["NOT_REVIEWED", "Not reviewed"],
+  ["APPROVED", "Approved"], ["REJECTED", "Rejected"], ["ON_HOLD", "On hold"]];
+const ACCEPTANCE_LABELS: Record<string, string> = { APPROVED: "Approve customer", REJECTED: "Reject customer", ON_HOLD: "Put on hold / ask for more information" };
 const DOCUMENTS = ["", "KH_NATIONAL_ID", "KH_PASSPORT", "PASSPORT", "KH_NSSF", "NATIONAL_ID", "RESIDENCE_CARD", "DRIVING_LICENSE"];
-const TABS = ["Overview", "Document", "OCR", "Face match", "Liveness", "Authenticity", "Risk", "Timeline", "API & webhooks", "Support"] as const;
+const TABS = ["Overview", "Acceptance", "Document", "OCR", "Face match", "Liveness", "Authenticity", "Risk", "Timeline", "API & webhooks", "Support"] as const;
 type Tab = typeof TABS[number];
 const reason = (code: string) => humanize(code);
 const finished = (row: Verification) => ["COMPLETED", "EXPIRED", "CANCELLED", "TECHNICAL_ERROR"].includes(row.lifecycle_status);
@@ -70,6 +86,8 @@ function Section({ item, tab }: { item: VerificationDetail; tab: Tab }) {
             ["Application", item.application_name],
             ["Environment", <EnvBadge environment={item.environment as "SANDBOX" | "PRODUCTION"} />],
             ["Status", <StatusBadge status={item.lifecycle_status} />],
+            ["Identity verification (OPS)", <><StatusBadge status={item.identity_verification_status} />{item.review_reason && <span className="p-small p-muted"> · {reason(item.review_reason)}</span>}</>],
+            ["Your customer acceptance", <StatusBadge status={item.partner_acceptance_status} />],
             ["Decision", <StatusBadge status={item.final_decision} />],
             ["Document", `${documentLabel(item.document_type)} · ${item.country}`],
             ["Checks requested", humanize(item.verification_level)],
@@ -86,8 +104,21 @@ function Section({ item, tab }: { item: VerificationDetail; tab: Tab }) {
                 <td><StatusBadge status={attempt.status} /></td><td><StatusBadge status={attempt.decision} /></td>
                 <td className="p-small">{attempt.ruleset_version ?? "—"}</td><td className="p-small">{dateTime(attempt.started_at)}</td></tr>
             ))}</tbody></table>
+          {item.customer_history.length > 1 && (
+            <>
+              <h3 className="p-small" style={{ marginTop: 16 }}>Customer verification history (same reference ID)</h3>
+              <table className="p-table"><thead><tr><th>Verification</th><th>Identity verification</th><th>Your acceptance</th><th>Created</th></tr></thead>
+                <tbody>{item.customer_history.map((row) => (
+                  <tr key={row.id}><td><code>{row.id.slice(0, 8)}</code>{row.current && <span className="p-small p-faint"> (this one)</span>}</td>
+                    <td><StatusBadge status={row.identity_verification_status} /></td><td><StatusBadge status={row.partner_acceptance_status} /></td>
+                    <td className="p-small">{dateTime(row.created_at)}</td></tr>
+                ))}</tbody></table>
+            </>
+          )}
         </>
       );
+    case "Acceptance":
+      return null; // rendered by AcceptancePanel, which needs actions
     case "Document": {
       const doc = item.customer_document;
       return (
@@ -219,6 +250,72 @@ function Section({ item, tab }: { item: VerificationDetail; tab: Tab }) {
   }
 }
 
+function AcceptancePanel({ item, environment, onDone }: { item: VerificationDetail; environment: string; onDone: (text: string) => void }) {
+  const acceptance = item.acceptance;
+  const [status, setStatus] = useState("");
+  const [code, setCode] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await post(`/api/partner/verifications/${item.id}/acceptance?environment=${environment}`, {
+        status, reason_code: code, note: note.trim() || undefined, expected_version: item.version });
+      setStatus(""); setCode(""); setNote("");
+      onDone("Customer acceptance recorded. The OPS identity verification result is unchanged.");
+    } catch (caught) {
+      setError((caught as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <p className="p-small p-muted">Identity verification is decided by OPS and you cannot change it. Customer acceptance is your own business decision, recorded only for your team.</p>
+      {kv([["Identity verification (OPS)", <StatusBadge status={acceptance.identity_verification_status} />],
+        ["Your customer acceptance", <StatusBadge status={acceptance.status} />]])}
+      {acceptance.can_decide ? (
+        <div className="p-stack" style={{ marginTop: 16 }}>
+          <ErrorAlert error={error} />
+          <Field label="Decision" required>
+            <select className="p-select" value={status} onChange={(event) => { setStatus(event.target.value); setCode(""); }}>
+              <option value="">Choose…</option>
+              {acceptance.allowed_statuses.map((value) => <option key={value} value={value}>{ACCEPTANCE_LABELS[value] ?? humanize(value)}</option>)}
+            </select>
+          </Field>
+          {status && (
+            <Field label="Reason" required>
+              <select className="p-select" value={code} onChange={(event) => setCode(event.target.value)}>
+                <option value="">Choose…</option>
+                {(acceptance.reason_codes[status] ?? []).map((value) => <option key={value} value={value}>{reason(value)}</option>)}
+              </select>
+            </Field>
+          )}
+          <Field label="Note" optional hint="Visible to your team only; stored encrypted. Do not paste identity numbers.">
+            <textarea className="p-textarea" rows={3} maxLength={1000} value={note} onChange={(event) => setNote(event.target.value)} />
+          </Field>
+          <div><button className="p-btn primary" disabled={busy || !status || !code} onClick={submit}>{busy ? "Saving…" : "Record decision"}</button></div>
+        </div>
+      ) : (
+        <p className="p-small p-muted" style={{ marginTop: 12 }}>
+          {acceptance.allowed_statuses.length === 0 ? "You can decide once OPS has finished the identity verification."
+            : "Only owners and admins can record customer acceptance."}
+        </p>
+      )}
+      <h3 className="p-small" style={{ marginTop: 16 }}>Acceptance history</h3>
+      {acceptance.history.length === 0 ? none("No acceptance decision yet.") : (
+        <table className="p-table"><thead><tr><th>Decision</th><th>Reason</th><th>Note</th><th>By</th><th>When</th></tr></thead>
+          <tbody>{acceptance.history.map((row) => (
+            <tr key={row.id}><td><StatusBadge status={row.status} /></td><td>{reason(row.reason_code)}</td>
+              <td className="p-small">{row.note ?? "—"}</td><td className="p-small">{row.decided_by}</td><td className="p-small">{dateTime(row.decided_at)}</td></tr>
+          ))}</tbody></table>
+      )}
+    </>
+  );
+}
+
 function ReportIssue({ id, environment, onDone, onClose }: { id: string; environment: string; onDone: () => void; onClose: () => void }) {
   const [values, setValues] = useState({ subject: "", category: "VERIFICATION_DISPUTE", description: "" });
   const [busy, setBusy] = useState(false);
@@ -259,7 +356,7 @@ function ReportIssue({ id, environment, onDone, onClose }: { id: string; environ
 /** Verification sessions of the selected environment: search, filter, full results per check, and actions. */
 function KycVerifications() {
   const { environment, can } = usePortal();
-  const empty = { search: "", status: "", decision: "", application_id: "", document_type: "", from: "", to: "" };
+  const empty = { search: "", status: "", decision: "", identity: "", acceptance: "", application_id: "", document_type: "", from: "", to: "" };
   const [filters, setFilters] = useState(empty);
   const [draft, setDraft] = useState(empty);
   const [page, setPage] = useState(1);
@@ -273,6 +370,7 @@ function KycVerifications() {
   const list = useAsync((signal) => get<VerificationPage>("/api/partner/verifications", {
     environment, page, page_size: PAGE_SIZE, search: filters.search.trim() || undefined, status: filters.status || undefined,
     decision: filters.decision || undefined, application_id: filters.application_id || undefined,
+    identity_verification_status: filters.identity || undefined, partner_acceptance_status: filters.acceptance || undefined,
     document_type: filters.document_type || undefined, from: filters.from || undefined, to: filters.to || undefined,
   }, signal), [environment, page, filters]);
   const detail = useAsync((signal) => open
@@ -332,6 +430,14 @@ function KycVerifications() {
           <StatTile label="Not decided yet" value={number(summary.in_progress)} hint={`${number(summary.expired)} expired or cancelled`} />
         </div>
       )}
+      {summary?.acceptance && (
+        <div className="p-grid p-grid-4" style={{ marginBottom: 16 }}>
+          <StatTile label="Awaiting your acceptance" value={number(summary.pending_acceptance)} hint="Identity verified by OPS" />
+          <StatTile label="Customers approved" value={number(summary.acceptance.APPROVED)} />
+          <StatTile label="Customers rejected" value={number(summary.acceptance.REJECTED)} hint={`${number(summary.acceptance.ON_HOLD)} on hold`} />
+          <StatTile label="Resubmission requested" value={number(summary.resubmission_required)} hint="OPS asked for new photos" />
+        </div>
+      )}
       <div className="p-card">
         <div className="p-filters">
           <div className="p-row" style={{ flex: "1 1 260px" }}>
@@ -351,6 +457,12 @@ function KycVerifications() {
           <select className="p-select" value={draft.decision} onChange={set("decision")} aria-label="Decision">
             {DECISIONS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
           </select>
+          <select className="p-select" value={draft.identity} onChange={set("identity")} aria-label="Identity verification">
+            {IDENTITY.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+          </select>
+          <select className="p-select" value={draft.acceptance} onChange={set("acceptance")} aria-label="Customer acceptance">
+            {ACCEPTANCE.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+          </select>
           <select className="p-select" value={draft.document_type} onChange={set("document_type")} aria-label="Document type">
             {DOCUMENTS.map((value) => <option key={value} value={value}>{value ? documentLabel(value) : "Any document"}</option>)}
           </select>
@@ -366,7 +478,7 @@ function KycVerifications() {
             <>
               <div className="p-table-wrap">
                 <table className="p-table">
-                  <thead><tr><th>Reference ID</th><th>Application</th><th>Document</th><th>Status</th><th>Decision</th><th>Reason</th><th>Created</th><th /></tr></thead>
+                  <thead><tr><th>Reference ID</th><th>Application</th><th>Document</th><th>Status</th><th>Identity verification</th><th>Your acceptance</th><th>Reason</th><th>Created</th><th /></tr></thead>
                   <tbody>
                     {list.data.items.map((row) => (
                       <tr key={row.id}>
@@ -374,8 +486,9 @@ function KycVerifications() {
                         <td className="p-small">{row.application_name ?? <span className="p-faint">API</span>}</td>
                         <td>{documentLabel(row.document_type)}<div className="p-small p-faint">{row.country} · {humanize(row.verification_level)}</div></td>
                         <td><StatusBadge status={row.lifecycle_status} /></td>
-                        <td><StatusBadge status={row.final_decision} /></td>
-                        <td className="p-small">{row.failure_reasons.length ? row.failure_reasons.slice(0, 2).map(reason).join(", ") + (row.failure_reasons.length > 2 ? "…" : "") : "—"}</td>
+                        <td><StatusBadge status={row.identity_verification_status} /></td>
+                        <td><StatusBadge status={row.partner_acceptance_status} /></td>
+                        <td className="p-small">{row.review_reason ? reason(row.review_reason) : row.failure_reasons.length ? row.failure_reasons.slice(0, 2).map(reason).join(", ") + (row.failure_reasons.length > 2 ? "…" : "") : "—"}</td>
                         <td className="p-small">{dateTime(row.created_at)}{row.completed_at && <div className="p-faint">done {dateTime(row.completed_at)}</div>}</td>
                         <td><button className="p-btn small" onClick={() => { setNotice(""); setOpen(row.id); }}>Details</button></td>
                       </tr>
@@ -393,7 +506,7 @@ function KycVerifications() {
           footer={item ? (
             <div className="p-row" style={{ flexWrap: "wrap", gap: 8, width: "100%" }}>
               <button className="p-btn" onClick={() => setReporting(true)}><LifeBuoy size={16} /> Report an issue</button>
-              {canManage && !finished(item) && <button className="p-btn danger" disabled={Boolean(busy)} onClick={() => setConfirmCancel(true)}><Ban size={16} /> Cancel</button>}
+              {canManage && !finished(item) && item.status !== "MANUAL_REVIEW" && <button className="p-btn danger" disabled={Boolean(busy)} onClick={() => setConfirmCancel(true)}><Ban size={16} /> Cancel</button>}
               {canManage && finished(item) && item.final_decision !== "PASS" && (
                 <button className="p-btn" disabled={Boolean(busy)} onClick={() => retry(item.id)}><RotateCcw size={16} /> {busy === "retry" ? "Starting…" : "New attempt"}</button>
               )}
@@ -414,7 +527,9 @@ function KycVerifications() {
               <div className="p-tabs" role="tablist">
                 {TABS.map((name) => <button key={name} role="tab" aria-selected={tab === name} className={`p-tab ${tab === name ? "active" : ""}`} onClick={() => setTab(name)}>{name}</button>)}
               </div>
-              <Section item={item} tab={tab} />
+              {tab === "Acceptance"
+                ? <AcceptancePanel item={item} environment={environment} onDone={(text) => { setNotice(text); detail.reload(); list.reload(); }} />
+                : <Section item={item} tab={tab} />}
             </>
           )}
         </Modal>

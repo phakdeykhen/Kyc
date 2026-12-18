@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { Component, useCallback, useEffect, useState } from "react";
+import type { ErrorInfo, ReactNode } from "react";
 import { BadgeCheck, Hourglass, RotateCcw, UserCheck, UserX } from "lucide-react";
 import { ApiError, get, post } from "../api";
 import { useAsync } from "../useAsync";
@@ -133,12 +134,28 @@ function Queue({ view, filters, partnerId, environment, page, setPage }: ListPro
           </>
         ))}
       </div>
-      {selected && <CaseModal sessionId={selected} onClose={close} />}
+      {selected && <CaseBoundary key={selected} onClose={close}><CaseModal sessionId={selected} onClose={close} /></CaseBoundary>}
     </>
   );
 }
 
 // --- one case ---------------------------------------------------------------------------------
+
+/** Keeps a case that cannot be drawn from blanking the whole console: shows the error in the window instead. */
+class CaseBoundary extends Component<{ onClose: () => void; children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(error: Error, info: ErrorInfo) { console.error("Identity case view failed", error, info.componentStack); }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <Modal title="This case could not be shown" onClose={this.props.onClose}
+        footer={<button className="p-btn" onClick={this.props.onClose}>Close</button>}>
+        <Alert tone="danger">Something in this case's data could not be displayed ({this.state.error.message}). The queue still works; try another case or reload.</Alert>
+      </Modal>
+    );
+  }
+}
 
 interface CaseBody {
   session: { session_id: string; status: string; version: number; user_id: string; country: string; created_at: string };
@@ -146,10 +163,10 @@ interface CaseBody {
   identity: { identity_verification_status: string; partner_acceptance_status: string; review_reason: string | null; verification_reference_id: string };
   assignment: Assignment | null; permissions: string[]; decision_options: Record<string, string[]>;
   risk: { decision: string; reason_codes: string[]; policy_version: string } | null;
-  check_results: { check_name: string; group: string; status: string; reason_codes: string[] }[];
-  fields: { name: string; value: string | null; confidence: number; flags: string[] }[];
+  check_results: { check_name: string; group: string; status: string; reason_codes?: string[] }[];
+  fields: { name: string; value: string | null; confidence: number; flags?: string[] | null }[];
   face_comparisons: { reference: string; score: number; result: string; calibrated: boolean }[];
-  liveness: { result: string; score: number | null; reason_codes: string[] } | null;
+  liveness: { result: string; score: number | null; reason_codes?: string[] } | null;
   fraud_signals: { signal: string; severity: string; category: string }[];
   images: { image_id: string; kind: string; media_type: string }[];
   history: { action: string; reason_code: string; decided_at: string; reviewer: string; note: string | null }[];
@@ -207,41 +224,41 @@ function CaseModal({ sessionId, onClose }: { sessionId: string; onClose: () => v
 
           {data.risk && (
             <Section title="Why the automated checks were uncertain">
-              <div className="p-small"><StatusBadge status={data.risk.decision} /> {data.risk.reason_codes.map(humanize).join(", ") || "No reason codes"} <span className="p-faint">· policy {data.risk.policy_version}</span></div>
+              <div className="p-small"><StatusBadge status={data.risk.decision} /> {(data.risk.reason_codes ?? []).map(humanize).join(", ") || "No reason codes"} <span className="p-faint">· policy {data.risk.policy_version}</span></div>
             </Section>
           )}
           <Section title="Checks">
             <div className="p-table-wrap"><table className="p-table"><tbody>
-              {data.check_results.map((row) => (
+              {(data.check_results ?? []).map((row) => (
                 <tr key={row.check_name}><td>{humanize(row.check_name)}<div className="p-small p-faint">{humanize(row.group)}</div></td>
-                  <td><StatusBadge status={row.status} /></td><td className="p-small">{row.reason_codes.map(humanize).join(", ")}</td></tr>
+                  <td><StatusBadge status={row.status} /></td><td className="p-small">{(row.reason_codes ?? []).map(humanize).join(", ")}</td></tr>
               ))}
             </tbody></table></div>
           </Section>
-          {data.fields.length > 0 && (
+          {(data.fields ?? []).length > 0 && (
             <Section title="OCR fields">
               <div className="p-table-wrap"><table className="p-table"><tbody>
                 {data.fields.map((row) => (
                   <tr key={row.name}><td>{humanize(row.name)}</td><td>{row.value ?? <span className="p-faint">hidden</span>}</td>
-                    <td className="p-small">{(row.confidence * 100).toFixed(0)}%{row.flags.length ? ` · ${row.flags.map(humanize).join(", ")}` : ""}</td></tr>
+                    <td className="p-small">{Math.round((row.confidence ?? 0) * 100)}%{row.flags?.length ? ` · ${row.flags.map(humanize).join(", ")}` : ""}</td></tr>
                 ))}
               </tbody></table></div>
             </Section>
           )}
-          {(data.face_comparisons.length > 0 || data.liveness) && (
+          {((data.face_comparisons ?? []).length > 0 || data.liveness) && (
             <Section title="Face comparison and liveness">
               {data.face_comparisons.map((row, index) => (
                 <div key={index} className="p-small"><StatusBadge status={row.result} /> {humanize(row.reference)} · score {row.score}{row.calibrated ? "" : " (uncalibrated)"}</div>
               ))}
-              {data.liveness && <div className="p-small" style={{ marginTop: 6 }}>Liveness <StatusBadge status={data.liveness.result} /> {data.liveness.reason_codes.map(humanize).join(", ")}</div>}
+              {data.liveness && <div className="p-small" style={{ marginTop: 6 }}>Liveness <StatusBadge status={data.liveness.result} /> {(data.liveness.reason_codes ?? []).map(humanize).join(", ")}</div>}
             </Section>
           )}
-          {data.fraud_signals.length > 0 && (
+          {(data.fraud_signals ?? []).length > 0 && (
             <Section title="Fraud signals">
               {data.fraud_signals.map((row) => <div key={row.signal} className="p-small"><StatusBadge status={row.severity} /> {humanize(row.signal)} <span className="p-faint">· {humanize(row.category)}</span></div>)}
             </Section>
           )}
-          {data.images.length > 0 && (
+          {(data.images ?? []).length > 0 && (
             <Section title="Images">
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
                 {data.images.map((row) => (
@@ -254,7 +271,7 @@ function CaseModal({ sessionId, onClose }: { sessionId: string; onClose: () => v
             </Section>
           )}
           <Section title="Review history">
-            {data.history.length === 0 ? <p className="p-small p-faint">No decisions yet.</p> : data.history.map((row, index) => (
+            {(data.history ?? []).length === 0 ? <p className="p-small p-faint">No decisions yet.</p> : data.history.map((row, index) => (
               <div key={index} className="p-small" style={{ marginBottom: 6 }}>
                 <StatusBadge status={row.action} /> {humanize(row.reason_code)} · {row.reviewer} · {dateTime(row.decided_at)}
                 {row.note && <div className="p-faint">Internal note: {row.note}</div>}

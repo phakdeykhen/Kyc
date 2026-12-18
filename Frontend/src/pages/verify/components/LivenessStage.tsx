@@ -9,6 +9,7 @@ import { LivenessFeedback } from "@/lib/livenessFeedback";
 import type { FeedbackPhase } from "@/lib/livenessFeedback";
 import FaceScanRing from "@/pages/verify/components/FaceScanRing";
 import type { Direction } from "@/pages/verify/components/FaceScanRing";
+import NoCoveringIcons from "@/components/feature/NoCoveringIcons";
 
 interface LivenessStageProps {
   credential: Client;
@@ -520,6 +521,7 @@ export default function LivenessStage({ credential, sessionId, onSessionChanged 
                   Keep the camera still and your whole face visible. No video is kept.
                 </p>
               </div>
+              <NoCoveringIcons color="oklch(var(--primary-500))" labelColor="oklch(var(--foreground-600))" />
               {camera.state === "live" && lightHint && <p className="font-label text-sm text-accent-800">{lightHint}</p>}
               {camera.state === "starting" && (
                 <p className="font-label text-sm text-foreground-500"><i className="ri-loader-4-line mr-1 animate-spin motion-reduce:animate-none" aria-hidden="true" />Starting camera…</p>

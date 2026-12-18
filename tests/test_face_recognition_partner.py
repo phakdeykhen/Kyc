@@ -556,3 +556,31 @@ class FaceRecognitionFromKycTests(FaceRecognitionPortalTests):
         code, refused, _ = await self.browser().post(path + "/face-recognition-consent",
                                                      {"agree": True, "notice_version": NOTICE_VERSION}, headers=capture)
         self.assertEqual(code, 409, refused)
+
+
+class QuickCheckTests(FaceRecognitionPortalTests):
+    async def test_quick_check_partner_is_recognized_without_head_movement(self):
+        browser, people = await self.seeded()
+        code, _, _ = await self.enroll(browser, people["SBX-KYC-0001"]["id"], 3)
+        self.assertEqual(code, 200)
+        other, _ = await self.approved_partner()
+        code, me, _ = await browser.get("/api/partner/auth/me")
+        partner_id = me["partner"]["id"]
+        admin = await self.admin()
+        code, current, _ = await admin.get("/api/admin/face-recognition/settings")
+        self.assertIn(partner_id, [item["id"] for item in current["partners"]])
+        code, saved, _ = await admin.put("/api/admin/face-recognition/settings", {
+            "settings": current["settings"] | {"quick_check_partners": [partner_id]}, "reason": "Mart greeting pilot"})
+        self.assertEqual(code, 200, saved)
+        code, bad, _ = await admin.put("/api/admin/face-recognition/settings", {
+            "settings": current["settings"] | {"quick_check_partners": ["not-an-id"]}, "reason": "Typo in partner id"})
+        self.assertEqual(code, 422, bad)
+        # This partner: one look, no movement, labelled as a quick check.
+        code, session, _ = await browser.post(f"{BASE}/sessions", {"environment": "SANDBOX"})
+        self.assertEqual([item["step"] for item in session["challenge_steps"]], ["LOOK_STRAIGHT"])
+        result = await self.recognize(browser, identity=3)
+        self.assertEqual((result["result_status"], result["check_mode"]), ("MATCHED", "QUICK"), result)
+        self.assertEqual(result["liveness"]["result"], "NOT_REQUIRED")
+        # Every other partner still has the head movement.
+        code, session, _ = await other.post(f"{BASE}/sessions", {"environment": "SANDBOX"})
+        self.assertGreater(len(session["challenge_steps"]), 1)

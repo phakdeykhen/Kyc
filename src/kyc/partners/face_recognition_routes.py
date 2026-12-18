@@ -20,7 +20,7 @@ import sqlalchemy as sa
 
 from kyc.api.dependencies import Database, require
 from kyc.core.errors import error_response
-from kyc.db.partner_models import PartnerEnvironment, PartnerFaceIdentity, PartnerFaceSession
+from kyc.db.partner_models import Partner, PartnerEnvironment, PartnerFaceIdentity, PartnerFaceSession
 from kyc.partners import face_recognition as fr
 from kyc.partners.auth import PartnerPortal, Superadmin
 from kyc.partners.service import audit, aware, environment_or_404
@@ -84,6 +84,9 @@ class RecognitionSession(BaseModel):
     challenge_steps: list[ChallengeStep] = Field(description="Frames for step i are uploaded with step index i.")
     quality: dict[str, Any] = Field(description="accepted, reason_codes and policy_version of the best frontal frame.")
     liveness: dict[str, Any] = Field(description="result, reason_codes and per-step completion.")
+    check_mode: Literal["LIVENESS", "QUICK"] = Field("LIVENESS", description=(
+        "LIVENESS: the person completed the head-movement check. QUICK: no movement was asked (greeting use only); "
+        "a photo or phone screen of the person could pass, so never use a QUICK result for access, payment or attendance."))
     name_check: dict[str, Any] = Field(description="Only when claimed_name was sent: MATCH, POSSIBLE_MATCH, MISMATCH, NOT_COMPARABLE. Never proof of identity.")
     identity: MatchedIdentity | None = Field(description="Only for MATCHED and only when this key may see identity fields.")
     identity_withheld: bool = Field(description="True when a match exists but this key may not see who it is.")
@@ -536,7 +539,9 @@ def admin_settings(admin: Superadmin):
             "history": [{"version": item.version_number, "active": item.active, "reason": item.reason, "updated_by": item.updated_by,
                          "effective_at": aware(item.effective_at)} for item in versions],
             "production_readiness": fr.production_readiness(admin.request.app.state),
-            "liveness_calibrated": admin.request.app.state.liveness_policy.calibrated}
+            "liveness_calibrated": admin.request.app.state.liveness_policy.calibrated,
+            "partners": [{"id": item.id, "company_name": item.company_name} for item in admin.db.scalars(
+                sa.select(Partner).where(Partner.status.in_(("ACTIVE", "SUSPENDED"))).order_by(Partner.company_name).limit(500))]}
 
 
 class SettingsUpdate(BaseModel):

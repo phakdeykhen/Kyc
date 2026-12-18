@@ -130,6 +130,10 @@ class RecognitionSettings(BaseModel):
     voice_default_enabled: bool = True
     voice_khmer_preferred: bool = True
     voice_fallback_language: str = Field(default="en-US", pattern=r"^(en-US|en-GB|km-KH|none)$")
+    # Partners using recognition for greetings only (a mart or reception saying "Welcome"): no head movement,
+    # so a person is recognized in about a second. Without the movement a photo or a phone screen of a
+    # customer can pass, so it must never be used for access, payment or attendance. Results are labelled.
+    quick_check_partners: list[str] = Field(default_factory=list, max_length=500)
 
     @model_validator(mode="after")
     def _consistent(self):
@@ -142,6 +146,16 @@ class RecognitionSettings(BaseModel):
             raise ValueError("review_threshold must not be above match_threshold.")
         if self.min_brightness >= self.max_brightness:
             raise ValueError("min_brightness must be below max_brightness.")
+        try:
+            self.quick_check_partners = list(dict.fromkeys(str(UUID(item)) for item in self.quick_check_partners))
+        except ValueError:
+            raise ValueError("quick_check_partners: each entry must be a partner id.") from None
+        return self
+
+    def for_partner(self, partner_id: UUID | None) -> "RecognitionSettings":
+        """This partner's view: quick-check partners recognize without the head movement."""
+        if partner_id is not None and str(partner_id) in self.quick_check_partners:
+            return self.model_copy(update={"liveness_required": False})
         return self
 
 
@@ -165,7 +179,7 @@ def load_settings(db: Session, partner_id: UUID | None = None) -> tuple[Recognit
         clear_platform(db)
         if partner_id is not None:
             set_partner(db, partner_id)
-    return values, row.version_number if row else None
+    return values.for_partner(partner_id), row.version_number if row else None
 
 
 def save_settings(db: Session, values: RecognitionSettings, reason: str, admin_id: str) -> dict:
@@ -834,6 +848,7 @@ def view(caller: Caller, row: PartnerFaceSession, *, include_identity: bool = Tr
                 {"step": step, "instruction": liveness_challenge.INSTRUCTIONS[step]} for step in row.challenge_steps],
             "quality": {key: value for key, value in (row.quality or {}).items() if key != "scores"},
             "liveness": row.liveness or {}, "name_check": row.name_check or {"result": "NOT_PROVIDED"},
+            "check_mode": "QUICK" if (row.liveness or {}).get("result") == "NOT_REQUIRED" else "LIVENESS",
             "identity": public_identity, "identity_withheld": row.result_status == "MATCHED" and not caller.may_see_identity,
             "kyc_status": (identity or {}).get("kyc_status"), "announcement": announcement,
             "provider": row.provider, "simulated": row.simulated, "scenario": row.scenario,

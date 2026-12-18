@@ -7,6 +7,7 @@ import { useCamera, useLightHint } from "@/lib/useCamera";
 import CameraView from "@/pages/verify/components/CameraView";
 import QualityGrid from "@/pages/verify/components/QualityGrid";
 import { hasFaceConsent } from "@/lib/faceConsent";
+import NoCoveringIcons from "@/components/feature/NoCoveringIcons";
 
 interface SelfieStageProps {
   credential: Client;
@@ -77,6 +78,7 @@ export default function SelfieStage({ credential, sessionId, onSessionChanged, o
         <h2 className="font-heading text-lg font-semibold text-foreground-950">Take a selfie</h2>
         <p className="mt-0.5 font-label text-sm text-foreground-600">Look straight at the camera with your whole face inside the oval, in even light.</p>
       </div>
+      <NoCoveringIcons color="oklch(var(--primary-500))" labelColor="oklch(var(--foreground-600))" />
 
       {!askedEarlier && <label className="flex cursor-pointer items-start gap-3 rounded-md border border-background-200 bg-background-100/60 p-3.5">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)}

@@ -345,3 +345,11 @@ body.hosted #handoff { justify-items: center; text-align: center; padding: 18px 
 .face-offer p { margin: 0; }
 .face-offer-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .face-offer-actions button { flex: 1 1 120px; }
+
+/* Face scan: no glasses, mask or hat. White icons on the accent disc, crossed by a pale ring and slash. */
+.no-wear { list-style: none; margin: 4px 0; padding: 0; display: flex; justify-content: center; gap: clamp(16px, 6vw, 40px); }
+.no-wear li { display: grid; justify-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); }
+.no-wear svg { width: 60px; height: 60px; border-radius: 50%; background: var(--accent); color: #fff; fill: currentColor; padding: 2px; }
+.no-wear .ring { stroke: color-mix(in srgb, #fff 45%, var(--accent)); fill: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .no-wear svg { color: var(--bg); } }
+:root[data-theme="dark"] .no-wear svg { color: var(--bg); }

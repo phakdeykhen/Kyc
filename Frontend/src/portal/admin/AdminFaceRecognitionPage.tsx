@@ -36,11 +36,13 @@ type Settings = Record<string, unknown> & {
   accept_uncalibrated_liveness_production: boolean; min_face_pixels: number; min_brightness: number; max_brightness: number; min_sharpness: number;
   session_timeout_seconds: number; session_retention_days: number; sandbox_enrollment_days: number; manual_review_on_uncertain: boolean;
   manual_review_on_uncalibrated_liveness: boolean; voice_default_enabled: boolean; voice_khmer_preferred: boolean; voice_fallback_language: string;
+  quick_check_partners: string[];
 };
 interface SettingsPayload {
   settings: Settings; version: number | null; defaults: Settings; providers: { id: string; label: string; description: string }[];
   history: { version: number; active: boolean; reason: string; updated_by: string; effective_at: string }[];
   production_readiness: { ready: boolean; reason_codes: string[] }; liveness_calibrated: boolean;
+  partners: { id: string; company_name: string }[];
 }
 const RESULTS = ["MATCHED", "NO_MATCH", "AMBIGUOUS", "LIVENESS_FAILED", "POOR_QUALITY", "MANUAL_REVIEW", "TECHNICAL_ERROR"];
 const errorText = (caught: unknown) => (caught as Error).message || "That did not work. Try again.";
@@ -218,6 +220,24 @@ function SettingsView() {
             {numeric("max_brightness", "Maximum brightness", 1)}
             {numeric("min_sharpness", "Minimum sharpness", 1)}
           </div>
+          <fieldset className="p-stack" style={{ gap: 6, border: 0, padding: 0, margin: 0 }}>
+            <legend className="p-small" style={{ fontWeight: 600 }}>Quick check partners (no head movement)</legend>
+            <span className="p-small p-muted">
+              For greeting only (a mart or reception saying "Welcome"): recognized in about a second. A photo or phone screen of a
+              customer can pass, so never tick a partner that uses recognition for doors, payment or attendance. Results are labelled "Quick check".
+            </span>
+            {data.data.partners.length === 0 && <span className="p-small p-muted">No active partners yet.</span>}
+            {data.data.partners.map((partner) => {
+              const chosen = (values.quick_check_partners ?? []).includes(partner.id);
+              return (
+                <label key={partner.id} className="p-check">
+                  <input type="checkbox" checked={chosen} onChange={() => set("quick_check_partners", chosen
+                    ? values.quick_check_partners.filter((id) => id !== partner.id) : [...(values.quick_check_partners ?? []), partner.id])} />
+                  <span>{partner.company_name}</span>
+                </label>
+              );
+            })}
+          </fieldset>
           {toggle("accept_uncalibrated_liveness_sandbox", "Sandbox: accept a completed uncalibrated challenge")}
           {toggle("accept_uncalibrated_liveness_production", "Production: accept a completed uncalibrated challenge")}
           <strong style={{ marginTop: 8 }}>Timeouts and retention</strong>

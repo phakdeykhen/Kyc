@@ -346,6 +346,11 @@ def guides(settings) -> list[dict]:
             "In the sandbox, scenario returns labelled simulated outcomes (ENROLLED_MATCH, NOT_ENROLLED, NOT_FOUND, POOR_QUALITY, LIVENESS_FAILURE, MULTIPLE_MATCHES, REVOKED_ENROLLMENT, KYC_NOT_VERIFIED, API_TIMEOUT, INSUFFICIENT_PERMISSIONS). The sandbox only ever searches your mock identities; it can never reach production biometric records.",
             "Only people who completed KYC (VERIFIED) and then separately agreed to face enrollment can be found. Finishing KYC alone does not make anyone searchable.",
             "Face recognition is a separate service in your quota (FACE_RECOGNITION); each create, capture and verify call counts. Production stays closed until it is approved for your account: until then production calls return 409 PRODUCTION_RECOGNITION_NOT_ENABLED."]},
+        {"id": "two-level-review", "title": "Identity verification and customer acceptance", "body": [
+            "Every result carries two separate statuses. identity_verification_status is decided by OPS: PENDING, PROCESSING, VERIFIED, MANUAL_REVIEW, RESUBMISSION_REQUIRED, REJECTED or EXPIRED. Uncertain automated checks go to OPS manual review; you cannot change this status.",
+            "partner_acceptance_status is your own business decision about the customer: NOT_REVIEWED, APPROVED, REJECTED or ON_HOLD. Record it in the portal (Verifications → Acceptance) with the customers:accept permission. Approving needs a VERIFIED identity; ON_HOLD with ADDITIONAL_INFORMATION_REQUESTED asks the customer for more information.",
+            "Results also return verification_reference_id, verification_completed_at and review_reason: the OPS reviewer's reason code. Reviewer notes stay inside OPS and are never sent to you.",
+            "Subscribe to kyc.identity_verification.updated to hear every identity status change. Application webhooks receive it when they list it in event_types."]},
         {"id": "uploads", "title": "Uploads", "body": [
             f"Document images up to {settings.max_capture_bytes // 1_000_000} MB, selfies up to {settings.max_selfie_bytes // 1_000_000} MB, JPEG or PNG, sent as multipart/form-data with a Content-Length.",
             "Passports use side DATA_PAGE; ID cards use FRONT and BACK."]},

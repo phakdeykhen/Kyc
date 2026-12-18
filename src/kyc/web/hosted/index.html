@@ -7,6 +7,13 @@
   <link rel="stylesheet" href="/verify-assets/capture.css">
 </head>
 <body class="hosted">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <symbol id="no-ring" viewBox="0 0 64 64"><circle cx="32" cy="32" r="29" fill="none" stroke-width="3"/><line x1="12" y1="52" x2="52" y2="12" stroke-width="3" stroke-linecap="round"/></symbol>
+    <symbol id="icon-glasses" viewBox="0 0 64 64"><path d="M8 26h21v5a9 9 0 0 1-9 9h-3a9 9 0 0 1-9-9zM35 26h21v5a9 9 0 0 1-9 9h-3a9 9 0 0 1-9-9z"/><path d="M7 26h50M29 29q3-3 6 0" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+    <symbol id="icon-mask" viewBox="0 0 64 64"><path d="M16 22q16-6 32 0v15q-16 12-32 0z"/><path d="M16 25q-9 0-8 8t8 7M48 25q9 0 8 8t-8 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M21 29h22M21 34h22" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="icon-hat" viewBox="0 0 64 64"><path d="M11 41C11 27 20 18 31 18c9 0 15 7 16 16v7z"/><path d="M45 34q11-1 14 7H45z"/><circle cx="31" cy="17" r="2.6"/><path d="M30 20q-5 10-3 21" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></symbol>
+  </svg>
+
   <header class="bar">
     <strong id="tenant-name">Identity verification</strong>
     <span id="environment-label" class="tag">Secure capture</span>
@@ -59,6 +66,11 @@
 
     <section class="panel" id="selfie" aria-labelledby="selfie-title" hidden>
       <h1 id="selfie-title">3. Capture your face</h1>
+      <ul class="no-wear" aria-label="Before you start">
+        <li><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#icon-glasses"/><use href="#no-ring" class="ring"/></svg><span>No glasses</span></li>
+        <li><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#icon-mask"/><use href="#no-ring" class="ring"/></svg><span>No mask</span></li>
+        <li><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#icon-hat"/><use href="#no-ring" class="ring"/></svg><span>No hat</span></li>
+      </ul>
       <p class="muted">Face the camera with both eyes visible, in even light.</p>
       <div class="stage selfie-stage">
         <video id="selfie-video" playsinline muted></video>
@@ -78,6 +90,11 @@
 
     <section class="panel" id="liveness" aria-labelledby="liveness-title" hidden>
       <h1 id="liveness-title">4. Show that you are present</h1>
+      <ul class="no-wear" aria-label="Before you start">
+        <li><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#icon-glasses"/><use href="#no-ring" class="ring"/></svg><span>No glasses</span></li>
+        <li><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#icon-mask"/><use href="#no-ring" class="ring"/></svg><span>No mask</span></li>
+        <li><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#icon-hat"/><use href="#no-ring" class="ring"/></svg><span>No hat</span></li>
+      </ul>
       <div class="tips" id="liveness-tips">
         <p class="muted">Turn your head slowly as asked. Photos are checked, then deleted.</p>
         <ul>

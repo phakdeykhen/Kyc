@@ -6,6 +6,7 @@ import { useAsync } from "../useAsync";
 import { Alert, Empty, EnvBadge, ErrorAlert, Field, Loading, Modal, PageHead, Pagination, SimulatedBadge, Spinner, StatusBadge } from "../components/ui";
 import { dateTime, humanize } from "../format";
 import { useCamera } from "@/lib/useCamera";
+import NoCoveringIcons from "@/components/feature/NoCoveringIcons";
 import type { Environment } from "../types";
 
 const BASE = "/api/partner/face-recognition";
@@ -35,7 +36,7 @@ interface RecognitionSession {
   identity_withheld: boolean; kyc_status: string | null;
   announcement: { text_en: string; text_km: string | null; fallback_language: string; khmer_preferred: boolean } | null;
   provider: string; simulated: boolean; scenario: string | null; processing_ms: number; error_code: string | null; review_status: string;
-  created_at: string; completed_at: string | null; expires_at: string;
+  created_at: string; completed_at: string | null; expires_at: string; check_mode?: "LIVENESS" | "QUICK";
 }
 interface Preview {
   state: "NO_FACE" | "MULTIPLE_FACES" | "POSITION_REQUIRED" | "QUALITY_INSUFFICIENT" | "FACE_DETECTED"; reason_codes: string[]; instructions: string[];
@@ -130,7 +131,8 @@ export function ResultCard({ session, onRetry }: { session: RecognitionSession; 
   return (
     <div className="p-card p-card-pad p-stack" style={{ gap: 12 }} aria-live="polite">
       <div className="p-between">
-        <div className="p-row"><StatusBadge status={status} />{session.simulated && <SimulatedBadge label="Simulated scenario" />}</div>
+        <div className="p-row"><StatusBadge status={status} />{session.simulated && <SimulatedBadge label="Simulated scenario" />}
+          {session.check_mode === "QUICK" && <span className="p-badge warning" title="No head movement was asked: greeting use only, not proof against a photo.">Quick check</span>}</div>
         <span className="p-small p-muted">Reference <strong>{session.reference_id}</strong></span>
       </div>
       <Alert tone={RESULT_TONE[status]} title={RESULT_TITLE[status]}>{session.message}</Alert>
@@ -140,7 +142,7 @@ export function ResultCard({ session, onRetry }: { session: RecognitionSession; 
           <dt>English name</dt><dd style={{ fontSize: 16, fontWeight: 600 }}>{identity.full_name_en ?? "—"}</dd>
           <dt>KYC reference</dt><dd>{identity.kyc_reference}</dd>
           <dt>KYC status</dt><dd><StatusBadge status={identity.kyc_status} /></dd>
-          <dt>Match result</dt><dd>Face matched an authorized, consented enrollment</dd>
+          <dt>Match result</dt><dd>Face matched an authorized, consented enrollment{session.check_mode === "QUICK" ? " (quick check: for greeting only)" : ""}</dd>
           <dt>Time</dt><dd>{dateTime(session.completed_at ?? session.created_at)}</dd>
         </dl>
       )}
@@ -269,7 +271,7 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
           if (!alive()) return null;
           const frame = await camera.grabFresh(960, 0.9);
           if (frame) { frames.push({ index, blob: frame.blob }); taken += 1; }
-          await sleep(100);
+          if (session.challenge_steps.length > 1) await sleep(100);
         }
         continue;
       }
@@ -428,6 +430,7 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
             <span className="dot" />{PHASE_TEXT[phase]}
           </span>
         </div>
+        <NoCoveringIcons color="var(--p-accent)" labelColor="var(--p-muted)" size={48} />
         <div style={{ position: "relative", aspectRatio: "4 / 3", background: "var(--p-raised)", borderRadius: 12, overflow: "hidden" }}>
           <video ref={camera.videoRef} playsInline muted aria-label="Camera preview"
                  style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scaleX(-1)", display: camera.state === "live" ? "block" : "none" }} />
@@ -476,7 +479,7 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
       <div className="p-stack" style={{ gap: 12 }}>
         {result ? <ResultCard session={result} onRetry={auto ? undefined : reset} />
           : auto ? <Empty icon={<UserCheck size={32} />} title={live ? "Waiting for the next person" : "Start the camera"}>
-              Automatic mode: when a person faces the camera they are checked with a short head movement and, if found, greeted by name.
+              Automatic mode: when a person faces the camera they are {capabilities.liveness_required ? "checked with a short head movement" : "recognized straight away (quick check, greeting only)"} and, if found, greeted by name.
               The result clears when they leave.</Empty>
           : <Empty icon={<UserCheck size={32} />} title="No result yet">Start the camera, then select Recognize face. The person follows a short head-movement check.</Empty>}
       </div>
