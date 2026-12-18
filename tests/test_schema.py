@@ -64,7 +64,7 @@ class SchemaTests(unittest.TestCase):
             # Enterprise workflows (migration 0021)
             "verification_attempts", "verification_review_tasks",
             "usage_ledger", "invoice_items", "payments", "support_issues", "partner_notifications",
-            "kyc_ruleset_versions", "platform_setting_versions",
+            "kyc_ruleset_versions", "platform_setting_versions", "ocr_resources",
         })
 
     def test_cross_tenant_artifact_link_fails_at_database_layer(self):
@@ -118,14 +118,14 @@ class SchemaTests(unittest.TestCase):
         command.upgrade(config, "head", sql=True)
         sql = output.getvalue()
         self.assertEqual(sql.count("CREATE POLICY tenant_isolation"), 44)
-        self.assertEqual(sql.count("FORCE ROW LEVEL SECURITY"), 44 + 36)
+        self.assertEqual(sql.count("FORCE ROW LEVEL SECURITY"), 44 + 37)  # 0023: ocr_resources (platform only)
         self.assertIn("TIMESTAMP WITH TIME ZONE", sql)
         self.assertIn("JSONB", sql)
         self.assertIn("UUID", sql)
         self.assertIn("WITH CHECK", sql)
         self.assertIn("NULLIF(current_setting('app.organization_id', true), '')::uuid", sql)
-        # Partner portal: 25 partner tables + 8 platform tables + partner announcements, each with forced RLS.
-        self.assertEqual(sql.count("CREATE POLICY partner_isolation"), 36)
+        # Partner portal: 25 partner tables + 9 platform tables (0023 adds ocr_resources) + partner announcements.
+        self.assertEqual(sql.count("CREATE POLICY partner_isolation"), 37)
 
     def test_migrations_preserve_existing_security_logging(self):
         logger = logging.getLogger("kyc.security")

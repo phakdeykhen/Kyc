@@ -7,7 +7,13 @@ import { Alert, CopyButton, Empty, EnvBadge, ErrorAlert, Field, Loading, Modal, 
 import { dateOnly, dateTime, humanize, number } from "../format";
 import { documentLabel } from "@/lib/catalog";
 
-interface Workflow { country: string; expected_document_type: string; verification_level: string }
+interface Workflow {
+  country: string; expected_document_type: string; verification_level: string;
+  /** Other documents the person may choose on the verification page. */
+  also_accept?: string[];
+  /** Where the verification page may be used; a computer shows a QR code when it is "phone". */
+  capture_device?: "any" | "phone" | "desktop";
+}
 interface Application {
   id: string; name: string; environment: string; status: string; workflows: Record<string, Workflow>; return_urls: string[];
   branding: { display_name: string; color?: string }; daily_session_quota: number; rate_limit_per_minute: number;
@@ -21,6 +27,11 @@ interface Credential {
 interface Issued { credential: Credential; secret: string; notice: string }
 
 const DOCUMENTS = ["KH_NATIONAL_ID", "KH_PASSPORT", "PASSPORT", "KH_NSSF", "NATIONAL_ID", "RESIDENCE_CARD", "DRIVING_LICENSE"];
+const DEVICES: Record<string, string> = {
+  any: "Phone or computer",
+  phone: "Phone only (computer shows a QR code)",
+  desktop: "Computer only",
+};
 const LEVELS: Record<string, string> = {
   DOCUMENT_FACE_LIVENESS: "Document + face match + liveness",
   DOCUMENT_FACE_LIVENESS_NFC: "Document + face match + liveness + NFC chip",
@@ -34,7 +45,7 @@ const blank: Draft = {
 const EXAMPLE: Draft = {
   name: "OPS Wallet app", display_name: "OPS Wallet", color: "#164e63", return_urls: "https://wallet.example.com/kyc/done",
   workflows: [
-    { key: "onboarding", country: "KH", expected_document_type: "KH_NATIONAL_ID", verification_level: "DOCUMENT_FACE_LIVENESS" },
+    { key: "onboarding", country: "KH", expected_document_type: "KH_NATIONAL_ID", verification_level: "DOCUMENT_FACE_LIVENESS", also_accept: ["KH_PASSPORT"], capture_device: "any" },
     { key: "passport", country: "KH", expected_document_type: "KH_PASSPORT", verification_level: "DOCUMENT_FACE_LIVENESS" },
   ],
 };
@@ -58,7 +69,9 @@ function ApplicationForm({ initial, environment, onSaved, onClose, id }: {
       name: draft.name.trim(),
       branding: { display_name: draft.display_name.trim() || draft.name.trim(), color: draft.color },
       return_urls: draft.return_urls.split(/\s+/).map((url) => url.trim()).filter(Boolean),
-      workflows: Object.fromEntries(draft.workflows.map(({ key, ...rest }) => [key.trim(), rest])),
+      workflows: Object.fromEntries(draft.workflows.map(({ key, ...rest }) => [key.trim(), {
+        ...rest, also_accept: (rest.also_accept ?? []).filter((value) => value !== rest.expected_document_type),
+        capture_device: rest.capture_device ?? "any" }])),
     };
     try {
       if (id) await put(`/api/partner/applications/${id}?environment=${environment}`, body);
@@ -117,6 +130,27 @@ function ApplicationForm({ initial, environment, onSaved, onClose, id }: {
                   {Object.entries(LEVELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </label>
+              <label className="p-small">Device
+                <select className="p-select" value={row.capture_device ?? "any"}
+                        onChange={(event) => setWorkflow(index, { capture_device: event.target.value as Workflow["capture_device"] })}>
+                  {Object.entries(DEVICES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+              <fieldset className="p-small" style={{ border: 0, padding: 0, margin: 0, gridColumn: "1 / -1" }}>
+                <legend>Also accept (the person chooses)</legend>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", marginTop: 4 }}>
+                  {DOCUMENTS.filter((value) => value !== row.expected_document_type).map((value) => {
+                    const checked = (row.also_accept ?? []).includes(value);
+                    return (
+                      <label key={value} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 400 }}>
+                        <input type="checkbox" checked={checked} onChange={() => setWorkflow(index, {
+                          also_accept: checked ? (row.also_accept ?? []).filter((item) => item !== value) : [...(row.also_accept ?? []), value] })} />
+                        {documentLabel(value)}
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
               {draft.workflows.length > 1 && <button className="p-btn small" onClick={() => setDraft({ ...draft, workflows: draft.workflows.filter((_, at) => at !== index) })}>Remove</button>}
             </div>
           ))}
@@ -243,7 +277,7 @@ export default function ApplicationsPage() {
             <dt>Status</dt><dd><StatusBadge status={selected.status} /></dd>
             <dt>Callback URLs</dt><dd>{selected.return_urls.map((url) => <div key={url}><code>{url}</code></div>)}</dd>
             <dt>Workflows</dt><dd>{Object.entries(selected.workflows).map(([key, row]) => (
-              <div key={key}><code>{key}</code>: {documentLabel(row.expected_document_type)} ({row.country}), {LEVELS[row.verification_level] ?? humanize(row.verification_level)}</div>
+              <div key={key}><code>{key}</code>: {[row.expected_document_type, ...(row.also_accept ?? [])].map(documentLabel).join(" or ")} ({row.country}), {LEVELS[row.verification_level] ?? humanize(row.verification_level)}, {DEVICES[row.capture_device ?? "any"]}</div>
             ))}</dd>
             <dt>Limits</dt><dd>{number(selected.daily_session_quota)} sessions a day · {number(selected.rate_limit_per_minute)} requests a minute</dd>
           </dl>

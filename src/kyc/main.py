@@ -60,6 +60,7 @@ from kyc.partners.face_recognition_routes import (admin_router as face_recogniti
                                                   portal_router as face_recognition_portal_router)
 from kyc.partners.admin_console import router as admin_console_router
 from kyc.partners.admin_operations import partner_router as announcements_router, router as admin_operations_router
+from kyc.partners.ocr_resources import MAX_UPLOAD_BYTES as OCR_RESOURCE_MAX_BYTES, router as ocr_resources_router
 from kyc.partners.workspace_routes import applications_router as partner_applications_router, verifications_router as partner_verifications_router
 from kyc.partners.golive_routes import admin_router as go_live_admin_router, partner_router as go_live_partner_router
 from kyc.partners.insights_routes import router as partner_insights_router
@@ -263,6 +264,10 @@ def create_app(settings: Settings | None = None, database_engine: sa.Engine | No
                 limit = request.app.state.settings.max_selfie_bytes * frames + MULTIPART_OVERHEAD
             elif NFC_PATH.match(request.url.path):
                 limit = request.app.state.settings.max_nfc_bytes + MULTIPART_OVERHEAD
+            elif request.url.path == "/api/admin/console/ocr-resources":
+                limit = OCR_RESOURCE_MAX_BYTES + MULTIPART_OVERHEAD  # superadmin OCR resource photos
+            elif request.url.path.startswith("/api/admin/console/ocr-resources/"):
+                limit = 1024 * 1024  # a page of corrected Khmer lines
             elif re.fullmatch(r"/v1/((face-enrollments|recognition)/sessions|face-enrollment-sessions|recognition-sessions)/[^/]+/frames", request.url.path):
                 limit = request.app.state.settings.max_selfie_bytes + MULTIPART_OVERHEAD
             else:
@@ -441,6 +446,7 @@ def create_app(settings: Settings | None = None, database_engine: sa.Engine | No
     application.include_router(partner_applications_router)
     application.include_router(go_live_admin_router)
     application.include_router(admin_console_router)
+    application.include_router(ocr_resources_router)  # before the console routes, so /ocr-resources/* is not shadowed
     application.include_router(admin_operations_router)
     application.include_router(announcements_router)
     application.include_router(face_recognition_portal_router)
@@ -452,7 +458,7 @@ def create_app(settings: Settings | None = None, database_engine: sa.Engine | No
     # Shared, audited capture client; the hosted page never asks for a partner API secret.
     @application.get("/verify-assets/{asset}", include_in_schema=False)
     def hosted_asset(asset: str):
-        if asset not in {"capture.css", "capture.js"}:
+        if asset not in {"capture.css", "capture.js", "qrcode.js"}:
             raise HTTPException(404, detail="Not Found")
         return FileResponse(CAPTURE_PAGE / asset)
     # Development capture client; the server-side gate stays authoritative.

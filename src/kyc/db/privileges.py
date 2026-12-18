@@ -81,6 +81,7 @@ TABLE_PRIVILEGES: dict[str, frozenset[str]] = {name: frozenset(privileges.split(
     "billing_prices": "SELECT INSERT UPDATE",
     "security_incidents": "SELECT INSERT UPDATE",
     "partner_announcements": "SELECT INSERT",         # + column UPDATE below
+    "ocr_resources": "SELECT INSERT UPDATE DELETE",   # superadmin OCR resource library (0023)
     "email_templates": "SELECT INSERT UPDATE DELETE",  # DELETE restores the built-in default
     # Enterprise workflows (0021).
     "verification_attempts": "SELECT INSERT UPDATE",

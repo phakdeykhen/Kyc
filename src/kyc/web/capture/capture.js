@@ -106,6 +106,7 @@ function setMode(mode) {
   $("processing").hidden = mode !== "processing";
   if (HOSTED) {
     $("intro").hidden = mode !== "intro";
+    $("handoff").hidden = mode !== "handoff";
     if (mode !== "setup") $("setup").hidden = true;
     renderStepbar();
   }
@@ -113,7 +114,8 @@ function setMode(mode) {
 }
 
 // --- Hosted page: step bar, document screen, side rows, face ring, finish screen ---
-const DOCUMENT_NAMES = { PASSPORT: "Passport", KH_NATIONAL_ID: "Cambodian ID card", NATIONAL_ID: "National ID card",
+const DOCUMENT_NAMES = { PASSPORT: "Passport", KH_PASSPORT: "Cambodian passport", KH_NSSF: "NSSF card",
+  KH_NATIONAL_ID: "Cambodian ID card", NATIONAL_ID: "National ID card", RESIDENCE_CARD: "Residence card",
   ID_CARD: "ID card", DRIVING_LICENSE: "Driving licence", DRIVERS_LICENSE: "Driving licence", RESIDENCE_PERMIT: "Residence permit" };
 const SIDE_NAMES = { FRONT: "Front side", BACK: "Back side", DATA_PAGE: "Photo page" };
 const sideName = (side) => SIDE_NAMES[side] || side.replace("_", " ").toLowerCase();
@@ -141,11 +143,39 @@ function renderStepbar() {
   $("step-ring").style.setProperty("--p", String(finished ? 1 : number / steps.length));
   $("step-name").textContent = finished ? "Checking" : steps[index].name;
 }
+// The documents this verification accepts (the partner's workflow may allow e.g. a passport besides the ID card).
+function documentChoices() {
+  const choices = hostedContext.document_choices;
+  return choices && choices.length ? choices
+    : [{ document_type: hostedContext.expected_document_type, required_sides: hostedContext.required_sides || [] }];
+}
 function showIntro() {
   setMode("intro");
-  $("intro-doc").textContent = documentName(hostedContext.expected_document_type);
-  const sides = hostedContext.required_sides || [];
-  const items = [sides.length > 1 ? `Photos of the ${sides.map((side) => sideName(side).toLowerCase()).join(" and ")}` : "A photo of your document"];
+  const choices = documentChoices();
+  if (!choices.some((choice) => choice.document_type === state.chosenDocument)) state.chosenDocument = hostedContext.expected_document_type;
+  $("intro-choices").replaceChildren(...choices.map((choice) => {
+    const on = choice.document_type === state.chosenDocument;
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "choice-row";
+    row.setAttribute("role", "radio");
+    row.setAttribute("aria-checked", String(on));
+    const icon = document.createElement("span");
+    icon.className = choice.required_sides.includes("DATA_PAGE") ? "doc-icon passport" : "doc-icon";
+    icon.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.textContent = documentName(choice.document_type);
+    const radio = document.createElement("span");
+    radio.className = `radio${on ? " on" : ""}`;
+    radio.setAttribute("aria-hidden", "true");
+    row.append(icon, name, radio);
+    row.addEventListener("click", () => { state.chosenDocument = choice.document_type; showIntro(); });
+    return row;
+  }));
+  const chosen = choices.find((choice) => choice.document_type === state.chosenDocument) || choices[0];
+  const sides = chosen.required_sides || [];
+  const items = [sides.length > 1 ? `Photos of the ${sides.map((side) => sideName(side).toLowerCase()).join(" and ")}`
+    : sides[0] === "DATA_PAGE" ? "A photo of the passport photo page" : "A photo of your document"];
   hostedSteps().slice(1).forEach((step) => items.push(step.mode === "selfie" ? "A selfie" : "A short movement check: turn your head when asked"));
   $("intro-steps").replaceChildren(...items.map((text) => {
     const item = document.createElement("li");
@@ -1030,7 +1060,78 @@ if (!HOSTED) $("session-form").addEventListener("submit", startSession);
 })();
 if (!HOSTED) $("resume-session").addEventListener("click", resumeSession);
 $("refresh-session").addEventListener("click", refreshSession);
-if (HOSTED) $("intro-continue").addEventListener("click", () => { state.introDone = true; prepareDocument(); });
+if (HOSTED) $("intro-continue").addEventListener("click", async () => {
+  const chosen = state.chosenDocument || hostedContext.expected_document_type;
+  $("intro-error").hidden = true;
+  if (chosen !== hostedContext.expected_document_type) {
+    $("intro-continue").disabled = true;
+    const result = await api(`/v1/verification-sessions/${state.session.session_id}/document-type`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ document_type: chosen }) });
+    $("intro-continue").disabled = false;
+    if (!result.ok) {
+      $("intro-error").textContent = (result.body && typeof result.body.detail === "string") ? result.body.detail : "That document can't be used now. Try again.";
+      $("intro-error").hidden = false;
+      return;
+    }
+    hostedContext.expected_document_type = result.body.expected_document_type;
+    hostedContext.required_sides = result.body.required_sides;
+    state.session.expected_document_type = result.body.expected_document_type;
+  }
+  state.introDone = true;
+  prepareDocument();
+});
+if (HOSTED) $("handoff-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(handoffLink());
+    $("handoff-copy").textContent = "Link copied";
+  } catch (error) {
+    $("handoff-copy").textContent = "Copy failed";
+  }
+  setTimeout(() => { $("handoff-copy").textContent = "Copy link"; }, 2000);
+});
+
+// --- Device rule set by the partner: "phone" (a computer shows a QR code), "desktop", or "any" ---
+function onPhone() {
+  if (typeof navigator === "undefined") return false;
+  if (navigator.userAgentData && typeof navigator.userAgentData.mobile === "boolean" && navigator.userAgentData.mobile) return true;
+  const agent = navigator.userAgent || "";
+  // iPadOS reports a desktop Mac; a touch screen with several touch points gives it away.
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(agent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+function handoffLink() {
+  // The same secure link, opened on the phone; the token stays in the #fragment, which is never sent to a server.
+  return `${location.origin}${location.pathname}#token=${encodeURIComponent(state.captureToken)}&organization=${encodeURIComponent(state.orgId)}`;
+}
+const HANDOFF_STATUS = {
+  CREATED: "Waiting for your phone…", DOCUMENT_REQUIRED: "Continue on your phone…", DOCUMENT_PROCESSING: "Checking your document…",
+  SELFIE_REQUIRED: "Document done. Take the selfie on your phone.", LIVENESS_REQUIRED: "Finish the movement check on your phone.",
+  FACE_PROCESSING: "Checking…", MANUAL_REVIEW: "Finished on your phone. A reviewer is checking it. You can close this page.",
+  VERIFIED: "Finished on your phone. You can close this page.", REJECTED: "Finished on your phone. You can close this page.",
+};
+function showHandoff(rule) {
+  stopCamera();
+  setMode("handoff");
+  if (rule === "desktop") {
+    $("handoff-title").textContent = "Open this on a computer";
+    $("handoff-text").textContent = "This verification must be done on a computer with a camera. Open the link you were sent on your computer.";
+    $("handoff-copy").hidden = true;
+    return;
+  }
+  $("handoff-title").textContent = "Continue on your phone";
+  $("handoff-text").textContent = "Scan this code with your phone's camera. Keep this page open.";
+  if (window.KycQR) {
+    window.KycQR.toDataURL(handoffLink(), { margin: 1, width: 464, errorCorrectionLevel: "M" })
+      .then((url) => { $("handoff-qr").src = url; $("handoff-qr").hidden = false; })
+      .catch(() => { $("handoff-text").textContent = "Copy the link and open it on your phone."; });
+  }
+  const poll = async () => {
+    if (state.mode !== "handoff") return;
+    const result = await api(`/v1/verification-sessions/${state.session.session_id}/capture-status`);
+    if (result.ok) $("handoff-status").textContent = HANDOFF_STATUS[result.body.status] || "In progress on your phone…";
+    if (!result.ok || !["VERIFIED", "REJECTED", "MANUAL_REVIEW", "EXPIRED", "CANCELLED"].includes(result.body.status)) setTimeout(poll, 4000);
+  };
+  poll();
+}
 $("biometric-consent").addEventListener("change", updateButtons);
 $("document-consent").addEventListener("change", updateButtons);
 $("shoot").addEventListener("click", async () => submit(await grabFrame()));
@@ -1130,6 +1231,9 @@ if (HOSTED) (async function loadHostedSession() {
     const response = await api(`/v1/verification-sessions/${identifier}/capture-status`);
     if (!response.ok) throw new Error("This verification is unavailable or expired. Ask the service for a new link.");
     state.session = response.body;
+    const rule = hostedContext.capture_device || "any";
+    const open = ["CREATED", "DOCUMENT_REQUIRED", "SELFIE_REQUIRED", "LIVENESS_REQUIRED"].includes(state.session.status);
+    if (open && ((rule === "phone" && !onPhone()) || (rule === "desktop" && onPhone()))) return showHandoff(rule);
     await followSession();
   } catch (error) {
     stopCamera();

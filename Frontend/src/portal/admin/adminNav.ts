@@ -7,7 +7,7 @@ import type { ConsolePage } from "./consolePages";
 
 /** Pages that exist today. The router maps each key to its component (router/config.tsx). */
 export type AdminPage = "overview" | "partners" | "registrations" | "golive" | "sessions" | "review" | "inbox"
-  | "face-recognition" | "face-enrollments" | "face-settings" | "face-logs" | "face-review" | ConsolePage;
+  | "face-recognition" | "face-enrollments" | "face-settings" | "face-logs" | "face-review" | "ocr-resources" | ConsolePage;
 
 export interface AdminNavItem {
   to: string;
@@ -51,6 +51,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     { to: "/admin/kyc/face-match", label: "Face matching", page: "kyc-face" },
     { to: "/admin/kyc/liveness", label: "Liveness", page: "kyc-liveness" },
     { to: "/admin/kyc/ocr", label: "OCR results", page: "kyc-ocr" },
+    { to: "/admin/kyc/ocr-resources", label: "OCR resources", page: "ocr-resources" },
     { to: "/admin/kyc/failures", label: "Failure reasons", page: "kyc-failures" },
     { to: "/admin/kyc/rules", label: "Rules & thresholds", page: "kyc-rules" },
     { to: "/admin/kyc/face-recognition", label: "Face recognition", page: "face-recognition" },

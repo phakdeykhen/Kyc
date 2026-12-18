@@ -23,12 +23,19 @@
 
     <section class="panel" id="intro" aria-labelledby="intro-title" hidden>
       <h1 id="intro-title" class="center">Your identity document</h1>
-      <p class="muted center" id="intro-text">Have this document ready. You'll photograph it, then take a selfie and a short movement check.</p>
-      <div class="choice" role="radiogroup" aria-labelledby="intro-title">
-        <div class="choice-row" role="radio" aria-checked="true"><span class="doc-icon" aria-hidden="true"></span><span id="intro-doc">ID card</span><span class="radio on" aria-hidden="true"></span></div>
-      </div>
+      <p class="muted center" id="intro-text">Choose the document you have. You'll photograph it, then take a selfie.</p>
+      <div class="choice" role="radiogroup" aria-labelledby="intro-title" id="intro-choices"></div>
       <ul class="intro-steps" id="intro-steps"></ul>
+      <p class="intro-error" id="intro-error" role="alert" hidden></p>
       <button type="button" class="primary wide" id="intro-continue">Continue</button>
+    </section>
+
+    <section class="panel" id="handoff" aria-labelledby="handoff-title" hidden>
+      <h1 id="handoff-title">Continue on your phone</h1>
+      <p class="muted center" id="handoff-text">Scan this code with your phone's camera. Keep this page open.</p>
+      <img id="handoff-qr" class="handoff-qr" alt="QR code that opens this verification on your phone" width="232" height="232" hidden>
+      <button type="button" class="secondary" id="handoff-copy">Copy link</button>
+      <p class="muted center small" id="handoff-status" role="status"></p>
     </section>
 
     <section class="panel" id="capture" aria-labelledby="capture-title" hidden>
@@ -121,6 +128,7 @@
     <a class="panel" id="return-link" hidden>Return to the service</a>
   </main>
   <p id="hosted-recovery">Connection lost? Reload this page to continue.</p>
+  <script src="/verify-assets/qrcode.js"></script>
   <script src="/verify-assets/capture.js"></script>
 </body>
 </html>

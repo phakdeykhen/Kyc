@@ -19,10 +19,27 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+# Hosted-page options of a workflow; they are not session settings and are not passed to SessionCreate.
+HOSTED_OPTIONS = ("also_accept", "capture_device")
+
+
 class Workflow(Strict):
     country: str = Field(pattern=r"^[A-Z]{2}$")
     expected_document_type: DocumentType
     verification_level: VerificationLevel = VerificationLevel.DOCUMENT_FACE_LIVENESS
+    # Other documents the person may choose instead on the hosted page (e.g. a passport besides the ID card).
+    also_accept: list[DocumentType] = Field(default_factory=list, max_length=6)
+    # Where the hosted page may be used: any device, phones only (a computer shows a QR code), or computers only.
+    capture_device: Literal["any", "phone", "desktop"] = "any"
+
+    @field_validator("also_accept")
+    @classmethod
+    def distinct_documents(cls, values):
+        return list(dict.fromkeys(values))
+
+    def session_settings(self) -> dict:
+        """The fields SessionCreate takes; the hosted-page options are left out."""
+        return self.model_dump(exclude=set(HOSTED_OPTIONS))
 
     @field_validator("verification_level")
     @classmethod
@@ -66,7 +83,9 @@ class ApplicationCreate(Strict):
         for key, workflow in workflows.items():
             if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", key):
                 raise ValueError("Invalid workflow ID.")
-            SessionCreate(user_id="configuration", **workflow.model_dump())
+            SessionCreate(user_id="configuration", **workflow.session_settings())
+            for document in workflow.also_accept:
+                SessionCreate(user_id="configuration", **{**workflow.session_settings(), "expected_document_type": document})
         return workflows
 
 

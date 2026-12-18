@@ -657,3 +657,25 @@
 .p-tab:hover { color: var(--p-text); }
 .p-tab.active { color: var(--p-text); border-bottom-color: var(--p-accent); font-weight: 600; }
 .p-timeline { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+
+/* Superadmin OCR resources: photo cards, the photo with dashed line boxes, and the line list */
+.p-ocr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.p-ocr-card { display: grid; padding: 0; overflow: hidden; text-align: left; cursor: pointer; border: 1px solid var(--p-border, #e2e8f0); background: var(--p-surface, #fff); }
+.p-ocr-card img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #f1f5f9; display: block; }
+.p-ocr-card-body { display: grid; gap: 3px; padding: 10px 12px; }
+.p-ocr-card:hover { box-shadow: 0 2px 10px rgba(15, 23, 42, 0.1); }
+.p-ocr-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .p-ocr-layout { grid-template-columns: 1fr; } }
+.p-ocr-stage-card { position: sticky; top: 12px; }
+.p-ocr-stage { width: 100%; height: auto; display: block; border-radius: 8px; background: #f1f5f9; touch-action: none; }
+.p-ocr-stage.drawing { cursor: crosshair; }
+.p-ocr-box { fill: rgba(37, 99, 235, 0.04); stroke: #1f2937; cursor: pointer; }
+.p-ocr-box.checked { stroke: #15803d; fill: rgba(21, 128, 61, 0.06); }
+.p-ocr-box.selected { stroke: #2563eb; fill: rgba(37, 99, 235, 0.16); }
+.p-ocr-box.drawing { stroke: #2563eb; fill: rgba(37, 99, 235, 0.12); stroke-dasharray: none; }
+.p-ocr-lines { display: grid; gap: 10px; max-height: 78vh; overflow: auto; }
+.p-ocr-line { display: grid; gap: 6px; padding: 10px; border-radius: 10px; border: 1px dashed #cbd5e1; }
+.p-ocr-line.selected { border-color: #2563eb; background: rgba(37, 99, 235, 0.04); }
+.p-ocr-line-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.p-ocr-crop { max-width: 100%; max-height: 64px; object-fit: contain; object-position: left; background: #fff; border-radius: 4px; border: 1px solid #e2e8f0; }
+.p-ocr-text { color: var(--p-text, #0f172a); font-size: 0.95rem; }

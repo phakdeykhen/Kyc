@@ -80,6 +80,41 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         code, _, _ = await call(self.app, f"/v1/verification-sessions/{session_id}/capture-context", headers=stranger)
         self.assertIn(code, (401, 403))
 
+    async def test_person_may_choose_another_document_the_workflow_accepts(self):
+        workflows = {"staff-onboarding": {"country": "KH", "expected_document_type": "KH_NATIONAL_ID",
+                                          "also_accept": ["KH_PASSPORT"], "capture_device": "phone"}}
+        _, client = await self.make_app(workflows=workflows)
+        row = await self.create(headers=client)
+        capture = {"X-Organization-ID": str(self.org), "Authorization": "Bearer " + row["capture_token"]}
+        path = f"/v1/verification-sessions/{row['session_id']}"
+        code, context, _ = await call(self.app, path + "/capture-context", headers=capture)
+        self.assertEqual(code, 200, context)
+        self.assertEqual(context["capture_device"], "phone")
+        self.assertEqual(context["document_choices"], [
+            {"document_type": "KH_NATIONAL_ID", "required_sides": ["FRONT", "BACK"]},
+            {"document_type": "KH_PASSPORT", "required_sides": ["DATA_PAGE"]}])
+        # A document the workflow does not accept is refused.
+        code, refused, _ = await call(self.app, path + "/document-type", "POST", {"document_type": "DRIVING_LICENSE"}, capture)
+        self.assertEqual(code, 422, refused)
+        code, chosen, _ = await call(self.app, path + "/document-type", "POST", {"document_type": "KH_PASSPORT"}, capture)
+        self.assertEqual((code, chosen["required_sides"]), (200, ["DATA_PAGE"]), chosen)
+        code, context, _ = await call(self.app, path + "/capture-context", headers=capture)
+        self.assertEqual((context["expected_document_type"], context["required_sides"]), ("KH_PASSPORT", ["DATA_PAGE"]))
+        # The partner still sees one session; it can switch back while nothing is captured.
+        code, chosen, _ = await call(self.app, path + "/document-type", "POST", {"document_type": "KH_NATIONAL_ID"}, capture)
+        self.assertEqual((code, chosen["expected_document_type"]), (200, "KH_NATIONAL_ID"), chosen)
+        # Another session's token cannot change this one.
+        other = await self.create(headers=client, body=self.body | {"external_subject_id": "EMP-00999"})
+        stranger = capture | {"Authorization": "Bearer " + other["capture_token"]}
+        code, _, _ = await call(self.app, path + "/document-type", "POST", {"document_type": "KH_PASSPORT"}, stranger)
+        self.assertIn(code, (401, 403))
+
+    async def test_workflow_options_are_validated(self):
+        for bad in ({"capture_device": "tablet"}, {"also_accept": ["NOT_A_DOCUMENT"]}):
+            workflows = {"w": {"country": "KH", "expected_document_type": "KH_NATIONAL_ID", **bad}}
+            code, body, _ = await call(self.app, "/v1/applications", "POST", self.config | {"workflows": workflows}, self.headers)
+            self.assertEqual(code, 422, body)
+
     async def test_creation_capture_context_and_branded_host(self):
         row = await self.create()
         self.assertTrue(row["sandbox"])

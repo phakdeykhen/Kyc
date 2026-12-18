@@ -7,7 +7,9 @@ from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, 
 from fastapi.responses import HTMLResponse
 import sqlalchemy as sa
 
-from kyc.api.dependencies import Database, Tenant, require, SessionReader, SessionWriter, Eraser, StatusReader
+from kyc.api.dependencies import Capture, Database, Tenant, require, SessionReader, SessionWriter, Eraser, StatusReader
+from kyc.documents.requirements import requirement_for
+from kyc.domain.enums import DocumentType
 from kyc.api.webhook_routes import EndpointCreate, EndpointWithSecret
 from kyc.db.models import (Organization, ApiKey, Application, ExternalSubject, IntegrationUsage, KYCSession, RegisteredDevice,
                           VerificationBinding, VerificationDecision, WebhookDelivery)
@@ -160,7 +162,6 @@ def _hosted_session(db, tenant, session_id: UUID, request_id):
 @router.get("/verification-sessions/{session_id}/capture-context")
 def capture_context(session_id: UUID, request: Request, tenant: StatusReader, db: Database):
     row, record = _hosted_session(db, tenant, session_id, request.state.request_id)
-    from kyc.documents.requirements import requirement_for
     if row is not None:
         app = service.application(db, tenant, row.application_id)
         branding, locale, sandbox = app.branding, row.locale, row.mode == "sandbox"
@@ -169,11 +170,67 @@ def capture_context(session_id: UUID, request: Request, tenant: StatusReader, db
         organization = db.get(Organization, tenant.organization_id)
         branding = {"display_name": organization.name if organization else "Identity verification", "color": "#164e63"}
         locale, sandbox, return_url = "en", bool(organization and organization.environment == "SANDBOX"), None
+    choices, device = _hosted_options(db, tenant, row, record)
     return {"session_id": str(session_id), "branding": branding, "locale": locale, "sandbox": sandbox, "return_url": return_url,
             "document_consent_policy_version": request.app.state.settings.document_consent_policy_version,
             "expected_document_type": record.expected_document_type.value,
             "required_sides": list(requirement_for(record.expected_document_type).sides),
+            "document_choices": [{"document_type": choice, "required_sides": list(requirement_for(DocumentType(choice)).sides)}
+                                 for choice in choices],
+            "capture_device": device,
             "verification_level": record.verification_level.value}
+
+
+def _hosted_options(db, tenant, row, record) -> tuple[list[str], str]:
+    """The documents the person may choose from, and where the page may be used, from the session's workflow.
+    Sessions without a partner workflow keep their one document and any device."""
+    current = record.expected_document_type.value
+    if row is None:
+        return [current], "any"
+    workflow = service.application(db, tenant, row.application_id).workflows.get(row.workflow_id) or {}
+    choices = [workflow.get("expected_document_type") or current, *workflow.get("also_accept", [])]
+    if current not in choices:
+        choices.insert(0, current)
+    return list(dict.fromkeys(choices)), workflow.get("capture_device", "any")
+
+
+class DocumentChoice(Strict):
+    document_type: DocumentType
+
+
+@router.post("/verification-sessions/{session_id}/document-type")
+def choose_document(session_id: UUID, body: DocumentChoice, request: Request, tenant: Capture, db: Database):
+    """The person picks another document their workflow accepts (e.g. passport instead of ID card).
+    Only before any photo of the current document is kept, so one session never mixes two documents."""
+    from kyc.db.models import AuditLog, DocumentImage, IdentityDocument
+    from kyc.domain.enums import SessionStatus
+    row, record = _hosted_session(db, tenant, session_id, request.state.request_id)
+    record = db.scalar(sa.select(KYCSession).where(KYCSession.id == record.id,
+                                                   KYCSession.organization_id == tenant.organization_id).with_for_update())
+    choices, _ = _hosted_options(db, tenant, row, record)
+    if body.document_type.value not in choices:
+        raise HTTPException(422, detail="This verification does not accept that document.")
+    if record.status not in (SessionStatus.CREATED, SessionStatus.DOCUMENT_REQUIRED):
+        raise HTTPException(409, detail="The document can no longer be changed.")
+    if body.document_type == record.expected_document_type:
+        return {"expected_document_type": record.expected_document_type.value,
+                "required_sides": list(requirement_for(record.expected_document_type).sides)}
+    kept = db.scalar(sa.select(sa.func.count()).select_from(DocumentImage).where(
+        DocumentImage.organization_id == tenant.organization_id, DocumentImage.session_id == record.id))
+    if kept:
+        raise HTTPException(409, detail="Photos of the current document are already saved; finish with that document.")
+    previous = record.expected_document_type
+    record.expected_document_type = body.document_type
+    for document in db.scalars(sa.select(IdentityDocument).where(IdentityDocument.organization_id == tenant.organization_id,
+                                                                IdentityDocument.session_id == record.id)):
+        document.document_type = body.document_type
+    record.version += 1
+    db.add(AuditLog(organization_id=tenant.organization_id, session_id=record.id, actor_id=tenant.actor_id,
+                    action="DOCUMENT_TYPE_CHOSEN", request_id=request.state.request_id, from_status=record.status.value,
+                    to_status=record.status.value, reason_codes=["DOCUMENT_TYPE_CHOSEN"],
+                    event_metadata={"version": record.version, "from": previous.value, "to": body.document_type.value}))
+    return {"expected_document_type": record.expected_document_type.value,
+            "required_sides": list(requirement_for(record.expected_document_type).sides)}
 
 
 @router.get("/verification-sessions/{session_id}/capture-status")

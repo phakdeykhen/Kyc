@@ -10,6 +10,7 @@ from fastapi import HTTPException
 import sqlalchemy as sa
 
 from kyc.api.schemas import SessionCreate
+from kyc.integrations.schemas import HOSTED_OPTIONS
 from kyc.db.models import (Application, DocumentField, ExternalSubject, IntegrationUsage, KYCSession,
                           Organization, VerificationBinding, VerificationDecision, WebhookDelivery, WebhookEndpoint)
 from kyc.services.results import collect_evidence
@@ -142,7 +143,7 @@ def create_verification(db, tenant, body, settings, request_id, idempotency_key=
         consume_session_quota(db, app)
         external = subject(db, tenant.organization_id, body.external_subject_id)
         # Core engines see a tenant pseudonym, not a business identifier or workflow implementation.
-        record, _ = create_session(db, tenant, SessionCreate(user_id=str(external.id), **workflow),
+        record, _ = create_session(db, tenant, SessionCreate(user_id=str(external.id), **{key: value for key, value in workflow.items() if key not in HOSTED_OPTIONS}),
                                    settings.session_ttl_seconds, request_id)
         row = VerificationBinding(organization_id=tenant.organization_id, session_id=record.id,
             application_id=app.id, subject_id=external.id, workflow_id=body.workflow_id, reference=body.reference,

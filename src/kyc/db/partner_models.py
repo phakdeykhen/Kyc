@@ -540,6 +540,26 @@ class SecurityIncident(Record, Base):
                       sa.Index("ix_security_incidents_status", "status", "created_at"))
 
 
+class OcrResource(Record, Base):
+    """A photo kept by the platform to check and improve OCR: the original (encrypted in the capture
+    store, under OCR_RESOURCE_NAMESPACE) and the text lines found on it, with what was read and,
+    once a superadmin confirms it, the correct text (label). Not linked to any verification."""
+
+    __tablename__ = "ocr_resources"
+    title: Mapped[str] = mapped_column(sa.String(160))
+    kind: Mapped[str] = mapped_column(sa.String(16))
+    created_by: Mapped[str] = mapped_column(sa.String(128))
+    object_ref: Mapped[str] = mapped_column(sa.String(512))
+    sha256: Mapped[str] = mapped_column(sa.String(64))
+    width: Mapped[int] = mapped_column()
+    height: Mapped[int] = mapped_column()
+    lines: Mapped[list] = mapped_column(JSON_VALUE, default=list)
+    engine: Mapped[str] = mapped_column(sa.String(160))
+    updated_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (sa.CheckConstraint("kind IN ('ID_CARD', 'PASSPORT', 'DOCUMENT', 'OTHER')", name="ocr_resource_kind"),
+                      sa.Index("ix_ocr_resources_created", "created_at"))
+
+
 class PartnerAnnouncement(Record, Base):
     """A notice from the platform to one partner, or to every partner when partner_id is NULL."""
 
@@ -829,6 +849,6 @@ PARTNER_TABLES = (
 # Catalogue tables with no partner data; platform-only tables guarded by `app.partner_scope = 'platform'`.
 CATALOGUE_TABLES = ("partner_roles", "partner_permissions")
 PLATFORM_TABLES = ("platform_admins", "portal_sessions", "platform_notifications", "billing_prices", "security_incidents",
-                   "email_templates", "kyc_ruleset_versions", "platform_setting_versions")
+                   "email_templates", "kyc_ruleset_versions", "platform_setting_versions", "ocr_resources")
 # Readable by every partner when partner_id is NULL (a broadcast); written only by the platform.
 ANNOUNCEMENT_TABLES = ("partner_announcements",)
