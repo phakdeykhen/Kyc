@@ -21,7 +21,8 @@ class Settings(BaseSettings):
     development_organization_id: UUID | None = None
     # Phase 15 per-credential limits (requests per minute, per API instance).
     api_rate_limit_per_minute: int = Field(default=600, ge=1, le=100_000)
-    client_token_rate_limit_per_minute: int = Field(default=120, ge=1, le=10_000)
+    # One session token's own ceiling; the guided liveness check alone polls about twice a second.
+    client_token_rate_limit_per_minute: int = Field(default=200, ge=1, le=10_000)
     # Phase 16 webhooks. "background": the API sends right after commit and the worker sends
     # retries; "worker": only scripts/deliver_webhooks.py sends. Private targets are for local receivers only.
     webhook_delivery_mode: Literal["background", "worker"] = "background"

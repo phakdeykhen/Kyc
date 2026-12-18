@@ -245,6 +245,47 @@ class FaceRecognitionPortalTests(PortalCase):
             usage = db.scalar(sa.select(sa.func.sum(PartnerUsage.requests)).where(PartnerUsage.metric == "service:FACE_RECOGNITION"))
             self.assertGreaterEqual(usage, 18)
 
+    async def test_real_camera_flow_through_the_partner_api(self):
+        browser, people = await self.seeded()
+        await self.enroll(browser, people["SBX-KYC-0001"]["id"], 3)
+        org = await self.environment_org(browser)
+        _, secret = await self.sandbox_key(browser, permissions=["recognition:write", "recognition:read"])
+        headers = {"X-API-Key": secret, "X-Organization-ID": org}
+        api = self.browser()
+        code, session, _ = await api.post("/v1/face-recognition/sessions", {"claimed_name": "SOK DARA"}, headers=headers)
+        self.assertEqual(code, 201, session)
+        frame = self.engine_fake.frame(real_head("LOOK_STRAIGHT"), 1, 3)
+        raw, content_type = multipart({}, [("frame", "p.png", "image/png", frame)])
+        code, preview, _ = await call(self.app, f"/v1/face-recognition/sessions/{session['id']}/preview", "POST", raw=raw,
+                                      content_type=content_type, headers=headers)
+        self.assertEqual((code, preview["state"]), (200, "FACE_DETECTED"), preview)
+        frames = self.frames([item["step"] for item in session["challenge_steps"]], 3)
+        raw, content_type = multipart({"steps": ",".join(str(index) for index, _ in frames)},
+                                      [("frames", f"f{i}.png", "image/png", data) for i, (_, data) in enumerate(frames)])
+        code, captured, _ = await call(self.app, f"/v1/face-recognition/sessions/{session['id']}/capture", "POST", raw=raw,
+                                       content_type=content_type, headers=headers)
+        self.assertEqual((code, captured["status"]), (200, "CAPTURED"), captured)
+        code, result, _ = await api.post(f"/v1/face-recognition/sessions/{session['id']}/verify", headers=headers)
+        self.assertEqual((code, result["result_status"]), (200, "MATCHED"), result)
+        self.assertEqual(result["identity"]["full_name_en"], "Sok Dara")
+        self.assertEqual(result["name_check"]["result"], "MATCH")
+        self.assertEqual(result["source"], "API")
+        code, missing, _ = await api.post("/v1/face-recognition/sessions/00000000-0000-0000-0000-000000000000/verify", headers=headers)
+        self.assertEqual((code, missing["reason_code"]), (404, "SESSION_NOT_FOUND"), missing)
+
+    async def test_docs_describe_the_face_recognition_contract(self):
+        browser, _ = await self.approved_partner()
+        code, docs, _ = await browser.get("/api/partner/documentation")
+        self.assertEqual(code, 200, docs)
+        endpoints = {(item["method"], item["path"]): item for item in docs["endpoints"] if "face-recognition" in item["path"]}
+        self.assertEqual(len(endpoints), 7)
+        capture = endpoints[("POST", "/v1/face-recognition/sessions/{session_id}/capture")]
+        self.assertIn("0,0,0,1,1,1,2,2,2", capture["samples"]["curl"])
+        verify = endpoints[("POST", "/v1/face-recognition/sessions/{session_id}/verify")]
+        fields = {field["name"] for row in verify["responses"] if row["status"] == "200" for field in row["fields"]}
+        self.assertTrue({"result_status", "reference_id", "identity", "reason_codes"} <= fields, fields)
+        self.assertIn("409", {row["status"] for row in endpoints[("POST", "/v1/face-recognition/sessions")]["responses"]})
+
     async def test_service_must_be_enabled_and_keys_need_the_recognition_scope(self):
         browser, _ = await self.approved_partner()
         org = await self.environment_org(browser)

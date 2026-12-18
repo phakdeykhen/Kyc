@@ -88,7 +88,7 @@ export default function FaceScanRing({ videoRef, cameraState, arcs, complete = f
     }
     return (
       <line key={index} x1="100" y1="16" x2="100" y2={long ? 4 : 9} transform={`rotate(${angle} 100 100)`}
-            strokeWidth="2.4" strokeLinecap="round" className={`transition-all duration-200 motion-reduce:transition-none ${tone}`} />
+            strokeWidth="2.4" strokeLinecap="round" className={`transition-all duration-500 ease-out motion-reduce:transition-none ${tone}`} />
     );
   }), [activeTone, complete, confirmedProgress, confirmedTone, down, idle, left, progress, right, up]);
   const confirmed = complete || feedback === "confirmed";

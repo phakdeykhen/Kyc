@@ -10,7 +10,8 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 import math
-from typing import Annotated, Literal
+from datetime import datetime as Timestamp
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
@@ -44,9 +45,127 @@ def coded(function):
 
 class SessionStart(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    scenario: Scenario | None = Field(default=None, description="Sandbox only: return a labelled, simulated outcome.")
-    claimed_name: str | None = Field(default=None, max_length=200,
+    scenario: Scenario | None = Field(default=None, description="Sandbox only: return a labelled, simulated outcome. Omit for a real camera check.")
+    claimed_name: str | None = Field(default=None, max_length=200, examples=["Sok Dara"],
                                      description="Optional name to compare with the matched record, separately from the face match.")
+
+
+# --- Documented response shapes (the partner API's public contract) ---
+
+class ChallengeStep(BaseModel):
+    step: str = Field(description="LOOK_STRAIGHT, TURN_LEFT, TURN_RIGHT, LOOK_UP or LOOK_DOWN. Step 0 is always LOOK_STRAIGHT.")
+    instruction: str
+
+
+class MatchedIdentity(BaseModel):
+    full_name_km: str | None = Field(description="Name in Khmer script, from the KYC record.")
+    full_name_en: str | None = Field(description="Name in Latin script, from the KYC record.")
+    kyc_reference: str = Field(description="The KYC record this enrollment is linked to.")
+    kyc_status: str = Field(description="Always VERIFIED for a match.")
+    synthetic: bool = Field(description="True for sandbox mock identities.")
+
+
+class Announcement(BaseModel):
+    text_en: str = Field(examples=["Welcome, Sok Dara."])
+    text_km: str | None
+    fallback_language: str = Field(description="Speak text_en in this language when no Khmer voice exists; none = stay silent.")
+    khmer_preferred: bool
+
+
+class RecognitionSession(BaseModel):
+    id: UUID
+    reference_id: str = Field(description="Verification reference shown to staff, e.g. FR-7KQ2M9XD4P.")
+    environment: Environment
+    source: str = Field(description="API, PORTAL or PLAYGROUND.")
+    status: str = Field(description="CREATED → CAPTURED → COMPLETED, or EXPIRED.")
+    result_status: ResultStatus | None = Field(description="Set when status is COMPLETED.")
+    message: str | None = Field(description="A plain-language explanation of result_status.")
+    reason_codes: list[str]
+    challenge_steps: list[ChallengeStep] = Field(description="Frames for step i are uploaded with step index i.")
+    quality: dict[str, Any] = Field(description="accepted, reason_codes and policy_version of the best frontal frame.")
+    liveness: dict[str, Any] = Field(description="result, reason_codes and per-step completion.")
+    name_check: dict[str, Any] = Field(description="Only when claimed_name was sent: MATCH, POSSIBLE_MATCH, MISMATCH, NOT_COMPARABLE. Never proof of identity.")
+    identity: MatchedIdentity | None = Field(description="Only for MATCHED and only when this key may see identity fields.")
+    identity_withheld: bool = Field(description="True when a match exists but this key may not see who it is.")
+    kyc_status: str | None
+    announcement: Announcement | None = Field(description="Text for an on-device welcome message. Present only with identity.")
+    provider: str
+    simulated: bool = Field(description="True for sandbox scenarios.")
+    scenario: str | None
+    processing_ms: int
+    error_code: str | None
+    review_status: str = Field(description="NONE, or PENDING/CONFIRMED/REJECTED for MANUAL_REVIEW.")
+    created_at: Timestamp
+    captured_at: Timestamp | None
+    completed_at: Timestamp | None
+    expires_at: Timestamp
+
+
+class PreviewResult(BaseModel):
+    state: Literal["NO_FACE", "MULTIPLE_FACES", "POSITION_REQUIRED", "QUALITY_INSUFFICIENT", "FACE_DETECTED"]
+    reason_codes: list[str]
+    instructions: list[str] = Field(description="What to tell the person, e.g. MOVE_CLOSER, FIND_MORE_LIGHT.")
+    face_box: list[float] | None = Field(description="[x, y, width, height] as fractions of the frame, when one face is found.")
+
+
+class HistoryItem(BaseModel):
+    id: UUID
+    reference_id: str
+    environment: Environment
+    source: str
+    status: str
+    result_status: ResultStatus | None
+    reason_codes: list[str]
+    provider: str
+    simulated: bool
+    scenario: str | None
+    processing_ms: int
+    error_code: str | None
+    review_status: str
+    created_at: Timestamp
+    completed_at: Timestamp | None
+
+
+class HistoryPage(BaseModel):
+    items: list[HistoryItem]
+    total: int
+    page: int
+    page_size: int
+    pages: int
+
+
+class Capabilities(BaseModel):
+    environment: Environment
+    available: bool
+    reason_codes: list[str] = Field(description="Why recognition is unavailable, e.g. PRODUCTION_RECOGNITION_NOT_ENABLED.")
+    provider: dict[str, str]
+    liveness_required: bool
+    liveness_moves: int
+    session_timeout_seconds: int
+    identity_fields: list[str] = Field(description="Identity fields this key will receive on MATCHED; empty when withheld.")
+    voice: dict[str, Any]
+    scenarios: list[dict[str, Any]] = Field(description="Sandbox only.")
+    result_statuses: list[dict[str, str]]
+    settings_version: int | None
+
+
+class CodedError(BaseModel):
+    detail: str
+    reason_code: str
+
+
+ERRORS = {
+    403: {"model": CodedError, "description": "SERVICE_NOT_ENABLED (face recognition is not enabled for this environment), "
+                                              "a missing recognition scope, or FACE_RECOGNITION_PERMISSION_DENIED (sandbox scenario)."},
+    404: {"model": CodedError, "description": "SESSION_NOT_FOUND in this environment."},
+    409: {"model": CodedError, "description": "SESSION_EXPIRED, SESSION_ALREADY_CAPTURED, CAPTURE_REQUIRED, SESSION_NOT_CAPTURING, "
+                                              "SCENARIOS_SANDBOX_ONLY or PRODUCTION_RECOGNITION_NOT_ENABLED."},
+    413: {"model": CodedError, "description": "FILE_TOO_LARGE: a frame is over the selfie size limit."},
+    422: {"description": "Validation failed, or FRAME_COUNT_INVALID, FRAME_STEP_INVALID, or an unreadable image."},
+    429: {"description": "Rate limit or quota reached; see Retry-After."},
+    503: {"model": CodedError, "description": "FACE_RECOGNITION_DISABLED, PRODUCTION_RECOGNITION_NOT_READY, FACE_ENGINE_UNAVAILABLE "
+                                              "or BIOMETRIC_KEYS_NOT_CONFIGURED. Retry later; also carries result TECHNICAL_ERROR."},
+}
 
 
 class PortalSessionStart(SessionStart):
@@ -178,53 +297,64 @@ RecognitionWriter = require("recognition:write")
 RecognitionReader = require("recognition:read", "recognition:write")
 
 
-@api_router.get("/partner-capabilities", summary="Face recognition capabilities for this environment")
+@api_router.get("/partner-capabilities", summary="Face recognition capabilities for this environment",
+                response_model=Capabilities, responses={403: ERRORS[403]})
 @coded
 def api_capabilities(request: Request, tenant: RecognitionReader, db: Database):
     """Whether recognition is available here, the liveness challenge, identity fields you may see and sandbox scenarios."""
     return fr.capabilities(fr.api_caller(db, request, tenant))
 
 
-@api_router.post("/sessions", status_code=201, summary="Start a face recognition session")
+@api_router.post("/sessions", status_code=201, summary="Start a face recognition session", response_model=RecognitionSession,
+                 responses={key: ERRORS[key] for key in (403, 409, 429, 503)})
 @coded
 def api_start(body: SessionStart, request: Request, tenant: RecognitionWriter, db: Database):
     """Returns the session and its random liveness challenge. In the sandbox, `scenario` returns a labelled simulated outcome."""
     return fr.create_session(fr.api_caller(db, request, tenant), body.scenario, body.claimed_name)
 
 
-@api_router.post("/sessions/{session_id}/preview", summary="Positioning feedback for one camera frame (not stored, not counted)")
+@api_router.post("/sessions/{session_id}/preview", summary="Positioning feedback for one camera frame (not stored, not counted)",
+                 response_model=PreviewResult, responses={key: ERRORS[key] for key in (404, 409, 413, 422, 503)})
 @coded
 def api_preview(session_id: UUID, request: Request, tenant: RecognitionWriter, db: Database,
-                frame: Annotated[UploadFile, File()]):
+                frame: Annotated[UploadFile, File(description="One JPEG or PNG camera frame.")]):
+    """Optional. Call about twice a second while the person positions themselves, and start the challenge
+    after FACE_DETECTED. The frame is checked in memory and discarded."""
     caller = fr.api_caller(db, request, tenant)
     return fr.preview(caller, session_id, _frames([frame], None, caller.state.settings.max_selfie_bytes)[0][1])
 
 
-@api_router.post("/sessions/{session_id}/capture", summary="Upload the challenge frames: quality and liveness checks")
+@api_router.post("/sessions/{session_id}/capture", summary="Upload the challenge frames: quality and liveness checks",
+                 response_model=RecognitionSession, responses={key: ERRORS[key] for key in (404, 409, 413, 422, 503)})
 @coded
 def api_capture(session_id: UUID, request: Request, tenant: RecognitionWriter, db: Database,
-                frames: Annotated[list[UploadFile], File()], steps: Annotated[str, Form(max_length=64)]):
-    """Raw, unmirrored JPEG/PNG frames; `steps` gives each frame's challenge step index (e.g. 0,0,0,1,1,1,2,2,2).
-    Frames are processed in memory and discarded."""
+                frames: Annotated[list[UploadFile], File(description="4 to 12 raw, unmirrored JPEG/PNG frames: repeat the field once per frame.")],
+                steps: Annotated[str, Form(max_length=64, examples=["0,0,0,1,1,1,2,2,2"],
+                                           description="One challenge step index per frame, in the same order as the frames.")]):
+    """Send at least 2 frames per challenge step (3 recommended), taken while the person follows each instruction.
+    If quality or liveness fails, the session completes here with POOR_QUALITY or LIVENESS_FAILED;
+    otherwise status is CAPTURED and you call /verify. Frames are processed in memory and discarded."""
     caller = fr.api_caller(db, request, tenant)
     return fr.capture(caller, session_id, _frames(frames, steps, caller.state.settings.max_selfie_bytes))
 
 
-@api_router.post("/sessions/{session_id}/verify", summary="Search authorized KYC identities and return the result")
+@api_router.post("/sessions/{session_id}/verify", summary="Search authorized KYC identities and return the result",
+                 response_model=RecognitionSession, responses={key: ERRORS[key] for key in (404, 409, 503)})
 @coded
 def api_verify(session_id: UUID, request: Request, tenant: RecognitionWriter, db: Database):
     """Results: MATCHED, NO_MATCH, AMBIGUOUS, LIVENESS_FAILED, POOR_QUALITY, MANUAL_REVIEW or TECHNICAL_ERROR.
-    Identity fields appear only for MATCHED and only when this key may see them."""
+    Identity fields appear only for MATCHED and only when this key may see them. Calling it again returns the same result."""
     return fr.verify(fr.api_caller(db, request, tenant), session_id)
 
 
-@api_router.get("/sessions/{session_id}", summary="Read a face recognition session")
+@api_router.get("/sessions/{session_id}", summary="Read a face recognition session", response_model=RecognitionSession,
+                responses={404: ERRORS[404]})
 @coded
 def api_read(session_id: UUID, request: Request, tenant: RecognitionReader, db: Database):
     return fr.read_session(fr.api_caller(db, request, tenant), session_id)
 
 
-@api_router.get("/history", summary="Previous face recognition sessions in this environment")
+@api_router.get("/history", summary="Previous face recognition sessions in this environment", response_model=HistoryPage)
 @coded
 def api_history(request: Request, tenant: RecognitionReader, db: Database, result_status: ResultStatus | None = None,
                 search: Annotated[str | None, Query(max_length=24)] = None, page: Page = 1, page_size: PageSize = 25):

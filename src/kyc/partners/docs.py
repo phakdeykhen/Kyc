@@ -67,6 +67,8 @@ def example_for(spec: dict, schema: dict | None, name: str = "", depth: int = 0)
         return None
     if "example" in schema:
         return schema["example"]
+    if schema.get("examples"):
+        return schema["examples"][0]
     if "default" in schema:
         return schema["default"]
     if "enum" in schema:
@@ -334,12 +336,16 @@ def guides(settings) -> list[dict]:
             "When a limit is reached the API answers 429 (with Retry-After for the per-minute and daily limits). Refused calls do not count toward your quota.",
             "Usage, remaining quota and the services enabled for each environment are on the Usage & quotas page."]},
         {"id": "face-recognition", "title": "Face recognition", "body": [
-            "Use a key with recognition:write (and recognition:read for history). Create a session with POST /v1/face-recognition/sessions; it returns a random head-movement challenge.",
-            "Optionally send single frames to /preview for positioning feedback (not stored, not counted). Then upload the challenge frames to /capture as multipart frames with steps (one step index per frame, e.g. 0,0,0,1,1,1,2,2,2). Frames must be raw, unmirrored camera frames; they are processed in memory and discarded.",
+            "Create a sandbox key with the recognition:write and recognition:read permissions (they are not in the default set). Call these endpoints from your server: your app sends camera frames to your backend, which forwards them with your key.",
+            "1. POST /v1/face-recognition/sessions returns the session id, a reference (FR-…) and challenge_steps, e.g. LOOK_STRAIGHT, TURN_LEFT, LOOK_UP. The session expires after 5 minutes.",
+            "2. Optional: POST single frames to /sessions/{id}/preview about twice a second and show the instructions until state is FACE_DETECTED. These calls are not stored and not counted.",
+            "3. Show each challenge instruction and take about 3 frames while the person follows it. POST them all to /sessions/{id}/capture as repeated multipart frames fields, plus steps with one step index per frame in the same order (e.g. 0,0,0,1,1,1,2,2,2). Send raw, unmirrored frames (mirror only your preview). If quality or liveness fails, the response is already final (POOR_QUALITY or LIVENESS_FAILED).",
+            "4. If status is CAPTURED, POST /sessions/{id}/verify to search. Calling it again returns the same result.",
             "Call /verify to search authorized, consented identities. Results: MATCHED, NO_MATCH, AMBIGUOUS, LIVENESS_FAILED, POOR_QUALITY, MANUAL_REVIEW or TECHNICAL_ERROR. Nobody is identified when confidence is insufficient.",
             "Identity fields (Khmer and English name, KYC reference and status) are returned only for MATCHED. In production they also need results:identity on the key. Names are compared with an optional claimed_name separately from the face match; name similarity is never proof of identity.",
             "In the sandbox, scenario returns labelled simulated outcomes (ENROLLED_MATCH, NOT_ENROLLED, NOT_FOUND, POOR_QUALITY, LIVENESS_FAILURE, MULTIPLE_MATCHES, REVOKED_ENROLLMENT, KYC_NOT_VERIFIED, API_TIMEOUT, INSUFFICIENT_PERMISSIONS). The sandbox only ever searches your mock identities; it can never reach production biometric records.",
-            "Face recognition is a separate service in your quota (FACE_RECOGNITION). Production stays closed until it is approved for your account."]},
+            "Only people who completed KYC (VERIFIED) and then separately agreed to face enrollment can be found. Finishing KYC alone does not make anyone searchable.",
+            "Face recognition is a separate service in your quota (FACE_RECOGNITION); each create, capture and verify call counts. Production stays closed until it is approved for your account: until then production calls return 409 PRODUCTION_RECOGNITION_NOT_ENABLED."]},
         {"id": "uploads", "title": "Uploads", "body": [
             f"Document images up to {settings.max_capture_bytes // 1_000_000} MB, selfies up to {settings.max_selfie_bytes // 1_000_000} MB, JPEG or PNG, sent as multipart/form-data with a Content-Length.",
             "Passports use side DATA_PAGE; ID cards use FRONT and BACK."]},

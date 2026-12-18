@@ -44,7 +44,9 @@ const RECOVERY_TEXT: Record<string, string> = {
   HOLD_STILL: "Hold still for a clear picture.", FACE_CAMERA: "Keep your eyes and whole face visible.",
 };
 const HOLD_FRAMES = 2;
-const GUIDE_INTERVAL_MS = 650;  // ≈90 checks a minute, inside the client-token rate limit
+// A new check starts as soon as the last answer arrives, at most every 450 ms (≈133 a minute,
+// inside the 200-a-minute client-token limit). A slow network sets the pace, not this floor.
+const GUIDE_INTERVAL_MS = 450;
 const HELP_AFTER_MS = 15000;
 
 type Kind = "baseline" | "move" | "center";
@@ -191,7 +193,7 @@ export default function LivenessStage({ credential, sessionId, onSessionChanged 
       if (run.stopped) throw new LivenessStop(run.stopped);
       if (Date.now() >= expiresAt) throw new LivenessStop("CHALLENGE_CLOSED");
       const tick = Date.now();
-      const frame = document.visibilityState === "visible" ? await grabFresh(640, 0.85) : null;
+      const frame = document.visibilityState === "visible" ? await grabFresh(640, 0.8) : null;
       if (frame) {
         lastFrame = Date.now();
         try {
@@ -224,7 +226,7 @@ export default function LivenessStage({ credential, sessionId, onSessionChanged 
               setDots({ steps: run.challenge.steps.map((item) => item.step), current: index, done: index + 1 });
             }
             // A short confirmation transition; this delay never supplies evidence.
-            await wait(220);
+            await wait(120);
             if (run.stopped) throw new LivenessStop(run.stopped);
             if (Date.now() >= expiresAt) throw new LivenessStop("CHALLENGE_CLOSED");
             return held;
@@ -317,7 +319,7 @@ export default function LivenessStage({ credential, sessionId, onSessionChanged 
       while (baseline.length < HOLD_FRAMES) {
         if (preflight.signal.aborted) throw new LivenessStop("CANCELLED");
         const tick = Date.now();
-        const frame = document.visibilityState === "visible" ? await grabFresh(640, 0.85) : null;
+        const frame = document.visibilityState === "visible" ? await grabFresh(640, 0.8) : null;
         if (frame) {
           lastFrame = Date.now();
           const body = await kycApi.livenessPosition(credential, sessionId, frame.blob, preflight.signal);
