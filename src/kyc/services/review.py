@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from kyc.api.dependencies import TenantContext
 from kyc.core.errors import error_response
-from kyc.db.models import (AuditLog, BarcodeResult, DocumentField, DocumentImage, FaceComparison, FraudSignal,
+from kyc.db.models import (AuditLog, Organization, BarcodeResult, DocumentField, DocumentImage, FaceComparison, FraudSignal,
                            IdentityDocument, KYCSession, LivenessCheck, ManualReview, MRZResult, NFCResult,
                            Reviewer, RiskAssessmentRecord, SelfieCapture)
 from kyc.domain.enums import ReviewAction, SessionStatus, VerificationLevel as L
@@ -232,6 +232,9 @@ def case(db: Session, reviewer: ReviewerContext, session_id: UUID, field_cipher,
             "calibrated": liveness.evidence_metadata.get("calibrated"),
             "coverage": liveness.evidence_metadata.get("coverage", {})},
         "images": images,
+        "images_allowed": images_allowed,
+        "capture_retention_hours": db.scalar(sa.select(Organization.capture_retention_hours)
+                                             .where(Organization.id == record.organization_id)),
         "history": history,
     }
 

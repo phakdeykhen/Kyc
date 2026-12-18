@@ -168,7 +168,9 @@ interface CaseBody {
   face_comparisons: { reference: string; score: number; result: string; calibrated: boolean }[];
   liveness: { result: string; score: number | null; reason_codes?: string[] } | null;
   fraud_signals: { signal: string; severity: string; category: string }[];
-  images: { image_id: string; kind: string; media_type: string }[];
+  images: { image_id: string; kind: string; media_type: string; available_until?: string }[];
+  images_allowed?: boolean;
+  capture_retention_hours?: number | null;
   history: { action: string; reason_code: string; decided_at: string; reviewer: string; note: string | null }[];
 }
 
@@ -258,18 +260,24 @@ function CaseModal({ sessionId, onClose }: { sessionId: string; onClose: () => v
               {data.fraud_signals.map((row) => <div key={row.signal} className="p-small"><StatusBadge status={row.severity} /> {humanize(row.signal)} <span className="p-faint">· {humanize(row.category)}</span></div>)}
             </Section>
           )}
-          {(data.images ?? []).length > 0 && (
-            <Section title="Images">
+          <Section title="Photos">
+            {(data.images ?? []).length === 0 ? (
+              <p className="p-small p-faint">
+                {data.images_allowed === false
+                  ? "Your role cannot view photos, or this customer's data was erased."
+                  : `No photos are available. ID and selfie photos are deleted ${data.capture_retention_hours ?? 24} hours after the customer takes them, for privacy. Review the checks above, or choose "Request resubmission" so the customer takes new photos.`}
+              </p>
+            ) : (
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
                 {data.images.map((row) => (
                   <figure key={row.image_id} style={{ margin: 0 }}>
                     <img src={`${BASE}/verifications/${sessionId}/images/${row.image_id}`} alt={humanize(row.kind)} style={{ maxWidth: 220, maxHeight: 160, borderRadius: 8 }} />
-                    <figcaption className="p-small p-faint">{humanize(row.kind)}</figcaption>
+                    <figcaption className="p-small p-faint">{humanize(row.kind)}{row.available_until ? ` · deleted ${dateTime(row.available_until)}` : ""}</figcaption>
                   </figure>
                 ))}
               </div>
-            </Section>
-          )}
+            )}
+          </Section>
           <Section title="Review history">
             {(data.history ?? []).length === 0 ? <p className="p-small p-faint">No decisions yet.</p> : data.history.map((row, index) => (
               <div key={index} className="p-small" style={{ marginBottom: 6 }}>
