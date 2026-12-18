@@ -72,6 +72,8 @@ TABLE_PRIVILEGES: dict[str, frozenset[str]] = {name: frozenset(privileges.split(
     "partner_subscriptions": "SELECT INSERT UPDATE",
     "partner_invoices": "SELECT INSERT UPDATE",
     "partner_audit_logs": "SELECT INSERT",            # append-only
+    "partner_face_identities": "SELECT INSERT UPDATE DELETE",  # sandbox mock registry; DELETE: deletion requests
+    "partner_face_sessions": "SELECT INSERT UPDATE DELETE",    # DELETE: retention purge
     "platform_admins": "SELECT",                      # created by scripts/manage_partners.py; + column UPDATE below
     "portal_sessions": "SELECT INSERT UPDATE",
     "platform_notifications": "SELECT INSERT",        # + column UPDATE below

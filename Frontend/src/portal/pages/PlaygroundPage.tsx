@@ -3,6 +3,7 @@ import QRCode from "qrcode";
 import { Cpu, ExternalLink, FlaskConical, Pencil, Play, Plus, RefreshCw, Shuffle, Trash2, UserRound } from "lucide-react";
 import { del, get, post, put } from "../api";
 import { usePortal } from "../usePortal";
+import { ScenarioRunner } from "./FaceRecognitionPage";
 import { useAsync } from "../useAsync";
 import { applicantLink } from "@/pages/verify/applicantLink";
 import { Alert, Empty, EnvBadge, ErrorAlert, Field, Loading, Modal, PageHead, SimulatedBadge, Spinner, StatusBadge } from "../components/ui";
@@ -332,8 +333,8 @@ function HistoryTab({ catalog }: { catalog: Catalog }) {
 }
 
 export default function PlaygroundPage() {
-  const { environment, setEnvironment } = usePortal();
-  const [tab, setTab] = useState<"run" | "applicants" | "history">("run");
+  const { environment, setEnvironment, can } = usePortal();
+  const [tab, setTab] = useState<"run" | "applicants" | "history" | "face">("run");
   const catalog = useAsync((signal) => get<Catalog>("/api/partner/playground/catalog", undefined, signal), []);
   const applicants = useAsync((signal) => get<{ items: Applicant[] }>("/api/partner/playground/applicants", undefined, signal), []);
   return (
@@ -347,11 +348,11 @@ export default function PlaygroundPage() {
       <Alert tone="warning" title="Test data only">{catalog.data?.data_policy ?? "Use synthetic or explicitly authorised test data only."}</Alert>
       <ErrorAlert error={catalog.error || applicants.error} />
       <div className="p-tabs" role="tablist">
-        {([["run", "Run a test"], ["applicants", "Test applicants"], ["history", "History"]] as const).map(([key, label]) => (
+        {([["run", "Run a test"], ["applicants", "Test applicants"], ["history", "History"], ...(can("face_recognition:run") ? [["face", "Face recognition"]] as const : [])] as const).map(([key, label]) => (
           <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>{label}</button>
         ))}
       </div>
-      {!catalog.data ? <Loading /> : tab === "run" ? <RunTab catalog={catalog.data} applicants={applicants.data?.items ?? []} />
+      {tab === "face" ? <ScenarioRunner /> : !catalog.data ? <Loading /> : tab === "run" ? <RunTab catalog={catalog.data} applicants={applicants.data?.items ?? []} />
         : tab === "applicants" ? <ApplicantsTab catalog={catalog.data} applicants={applicants.data?.items ?? []} loading={applicants.loading} onChanged={applicants.reload} />
         : <HistoryTab catalog={catalog.data} />}
     </div>

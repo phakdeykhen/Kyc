@@ -10,7 +10,7 @@ interface Quota { monthly_quota: number; daily_limit: number; requests_per_minut
 interface Meter { used: number; limit: number | null }
 interface QuotaReport { environments: Record<string, { quota: Quota | null; consumption: { month: Meter; today: Meter } }> }
 
-const SERVICES = ["OCR", "MRZ", "FACE_MATCH", "LIVENESS", "NFC"];
+const SERVICES = ["OCR", "MRZ", "FACE_MATCH", "LIVENESS", "NFC", "FACE_RECOGNITION"];
 
 function QuotaEditor({ partnerId, environment, quota, onClose, onSaved }: {
   partnerId: string; environment: string; quota: Quota; onClose: () => void; onSaved: () => void;

@@ -164,6 +164,8 @@ def decide(db: Session, request_id: UUID, approve: bool, note: str, settings, ad
                                                                 PartnerQuota.environment == "SANDBOX"))
         services = list(sandbox_quota.allowed_services) if sandbox_quota and sandbox_quota.allowed_services \
             else list(VERIFICATION_SERVICES)
+        # Production face recognition is enabled per partner by a superadmin, never inherited from the sandbox.
+        services = [item for item in services if item != "FACE_RECOGNITION"]
         service.provision_environment(db, partner, "PRODUCTION", settings, services, "PLATFORM_ADMIN", admin_actor, request)
         set_platform(db)
     service.audit(db, partner.id, "PLATFORM_ADMIN", admin_actor, "GO_LIVE_APPROVED" if approve else "GO_LIVE_REJECTED",

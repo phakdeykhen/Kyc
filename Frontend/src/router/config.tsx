@@ -31,6 +31,7 @@ import PartnerUsage from "../portal/pages/UsagePage";
 import PartnerGoLive from "../portal/pages/GoLivePage";
 import PartnerApplications from "../portal/pages/ApplicationsPage";
 import PartnerVerifications from "../portal/pages/VerificationsPage";
+import PartnerFaceRecognition from "../portal/pages/FaceRecognitionPage";
 import AdminLayout from "../portal/admin/AdminLayout";
 import AdminLogin from "../portal/admin/AdminLoginPage";
 import AdminPartner from "../portal/admin/AdminPartnerPage";
@@ -85,6 +86,7 @@ const routes: RouteObject[] = [
           { path: "/partner/go-live", element: <PartnerGoLive /> },
           { path: "/partner/applications", element: <PartnerApplications /> },
           { path: "/partner/verifications", element: <PartnerVerifications /> },
+          { path: "/partner/face-recognition", element: <PartnerFaceRecognition /> },
         ],
       },
       { path: "/admin/login", element: <AdminLogin /> },

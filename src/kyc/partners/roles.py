@@ -25,6 +25,9 @@ PERMISSIONS = {
     "team:read": "View team members.",
     "team:manage": "Invite, change and remove team members.",
     "settings:manage": "Change company profile, security settings and IP allow-list.",
+    "face_recognition:run": "Start face recognition sessions with the camera and read their results.",
+    "face_recognition:identity": "See the matched person's name and permitted identity fields in production results.",
+    "face_recognition:enroll": "Manage sandbox mock identities and their test face enrollments.",
 }
 
 _READ = {"dashboard:read", "keys:read", "webhooks:read", "logs:read", "usage:read", "team:read",
@@ -33,7 +36,8 @@ ROLES = {
     "OWNER": ("Partner Owner", "Full access, including production keys, billing and team.", frozenset(PERMISSIONS)),
     "ADMIN": ("Partner Admin", "Full access except changing the billing plan.", frozenset(PERMISSIONS) - {"billing:manage"}),
     "DEVELOPER": ("Developer", "Builds the integration in the sandbox: keys, webhooks, playground, logs.",
-                  frozenset(_READ | {"keys:manage", "webhooks:manage", "playground:run", "applications:manage"})),
+                  frozenset(_READ | {"keys:manage", "webhooks:manage", "playground:run", "applications:manage",
+                                     "face_recognition:run", "face_recognition:enroll"})),
     "VIEWER": ("Viewer", "Read-only access to the dashboard, logs, usage and configuration.", frozenset(_READ)),
     "BILLING": ("Billing Manager", "Plans, invoices, payment history and usage.",
                 frozenset({"dashboard:read", "usage:read", "billing:read", "billing:manage", "team:read"})),

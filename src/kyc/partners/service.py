@@ -276,7 +276,9 @@ def provision_environment(db: Session, partner: Partner, environment: str, setti
     db.add(row)
     if db.scalar(sa.select(PartnerQuota.id).where(PartnerQuota.partner_id == partner.id,
                                                   PartnerQuota.environment == environment)) is None:
-        db.add(PartnerQuota(partner_id=partner.id, environment=environment, allowed_services=sorted(services),
+        # Face recognition is available in every sandbox (mock identities only); production is enabled per partner.
+        enabled = set(services) | ({"FACE_RECOGNITION"} if environment == "SANDBOX" else set())
+        db.add(PartnerQuota(partner_id=partner.id, environment=environment, allowed_services=sorted(enabled),
                             updated_by=actor_id, **defaults))
     audit(db, partner.id, actor_type, actor_id, "ENVIRONMENT_PROVISIONED", request=request, environment=environment,
           target_type="environment", target_id=organization_id)

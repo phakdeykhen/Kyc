@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
-  AppWindow, BookOpen, ClipboardCheck, CreditCard, FlaskConical, Gauge, KeyRound, LayoutDashboard, Rocket, ScrollText, Settings, ShieldCheck, Users, Webhook,
+  AppWindow, BookOpen, ScanFace, ClipboardCheck, CreditCard, FlaskConical, Gauge, KeyRound, LayoutDashboard, Rocket, ScrollText, Settings, ShieldCheck, Users, Webhook,
 } from "lucide-react";
 
 /** Colour of the round icon chip, Google Account style. Styles live in portal.css (.tone-*). */
@@ -16,6 +16,7 @@ export const NAV: { section: string; items: NavItem[] }[] = [
   { section: "Verification", items: [
     { to: "/partner/applications", label: "Applications", icon: AppWindow, tone: "indigo", permission: "applications:read", activeOnly: true },
     { to: "/partner/verifications", label: "Verifications", icon: ShieldCheck, tone: "green", permission: "verifications:read", activeOnly: true },
+    { to: "/partner/face-recognition", label: "Face recognition", icon: ScanFace, tone: "teal", permission: "face_recognition:run", activeOnly: true },
   ] },
   { section: "Developers", items: [
     { to: "/partner/api-keys", label: "API keys", icon: KeyRound, tone: "yellow", permission: "keys:read", activeOnly: true },
@@ -39,5 +40,5 @@ export const NAV: { section: string; items: NavItem[] }[] = [
 export const AVAILABLE_ROUTES = new Set<string>([
   "/partner", "/partner/application", "/partner/settings", "/partner/api-keys", "/partner/docs", "/partner/playground",
   "/partner/webhooks", "/partner/logs", "/partner/usage", "/partner/go-live",
-  "/partner/applications", "/partner/verifications",
+  "/partner/applications", "/partner/verifications", "/partner/face-recognition",
 ]);

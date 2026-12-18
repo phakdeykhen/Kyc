@@ -9,6 +9,7 @@ import AdminPlanned from "./AdminPlannedPage";
 import AdminSessions from "./AdminSessionsPage";
 import type { AdminPage } from "./adminNav";
 import { CONSOLE_PAGES, type ConsolePage } from "./consolePages";
+import AdminFaceRecognition from "./AdminFaceRecognitionPage";
 
 const ADMIN_PAGES: Partial<Record<AdminPage, ReactElement>> = {
   overview: <AdminOverview />,
@@ -18,6 +19,11 @@ const ADMIN_PAGES: Partial<Record<AdminPage, ReactElement>> = {
   sessions: <AdminSessions />,
   review: <AdminSessions status="MANUAL_REVIEW" />,
   inbox: <AdminNotifications />,
+  "face-recognition": <AdminFaceRecognition view="overview" />,
+  "face-enrollments": <AdminFaceRecognition view="enrollments" />,
+  "face-settings": <AdminFaceRecognition view="settings" />,
+  "face-logs": <AdminFaceRecognition view="logs" />,
+  "face-review": <AdminFaceRecognition view="review" />,
 };
 
 const isConsole = (page: AdminPage): page is ConsolePage => page in CONSOLE_PAGES;

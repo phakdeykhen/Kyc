@@ -1,0 +1,364 @@
+"""Partner face recognition: sandbox registry, camera flow, scenarios, API, quotas, superadmin controls."""
+
+from uuid import UUID
+import unittest
+
+import sqlalchemy as sa
+from sqlalchemy.orm import Session
+
+from kyc.db.partner_models import PartnerApiLog, PartnerAuditLog, PartnerFaceIdentity, PartnerFaceSession, PartnerQuota, PartnerUsage
+from kyc.partners import khmer_names
+from kyc.partners.face_recognition import NOTICE_VERSION, SCENARIOS, RecognitionSettings, _decide
+from kyc.partners.roles import permissions_for
+from tests.helpers import call, multipart
+from tests.partner_helpers import PortalCase
+from tests.test_capture_store import keyring
+from tests.test_liveness import FrameEngine, flat_photo, real_head
+from tests.test_partner_go_live import SUBMISSION
+
+BASE = "/api/partner/face-recognition"
+
+
+class KhmerNameTests(unittest.TestCase):
+    def test_normalization_removes_invisible_and_deprecated_characters(self):
+        self.assertEqual(khmer_names.normalize_khmer("សុខ\u200b  ដារា "), "សុខ ដារា")
+        self.assertEqual(khmer_names.normalize_khmer("\u17a3"), "\u17a2")
+        self.assertEqual(khmer_names.name_key("សុខ ដារា"), khmer_names.name_key("ដារា  សុខ\u200b"))
+
+    def test_transliterations_and_word_order_compare_but_never_prove_identity(self):
+        self.assertEqual(khmer_names.compare("Dara Sok", ["សុខ ដារា", "Sok Dara"])["result"], "MATCH")
+        self.assertEqual(khmer_names.compare("SOK DARAH", ["Sok Dara"])["result"], "MATCH")
+        self.assertEqual(khmer_names.compare("Phanna Chea", ["Pana Chea"])["result"], "MATCH")
+        possible = khmer_names.compare("Sok Darin", ["Sok Dara"])
+        self.assertEqual(possible["result"], "POSSIBLE_MATCH")
+        self.assertTrue(possible["review_required"])
+        self.assertEqual(khmer_names.compare("Keo Vibol", ["Sok Dara"])["result"], "MISMATCH")
+        self.assertEqual(khmer_names.compare("កែវ វិបុល", ["Sok Dara"])["result"], "NOT_COMPARABLE")
+        self.assertEqual(khmer_names.compare(None, ["Sok Dara"])["result"], "NOT_PROVIDED")
+        self.assertIn("not proof", khmer_names.compare("Sok Dara", ["Sok Dara"])["note"])
+
+
+class DecisionTests(unittest.TestCase):
+    def test_nearest_neighbour_is_not_automatically_a_match(self):
+        values = RecognitionSettings()
+        a, b = UUID(int=1), UUID(int=2)
+        self.assertEqual(_decide([], values)[0], "NO_MATCH")
+        self.assertEqual(_decide([(a, 0.9), (b, 0.1)], values)[:2], ("MATCHED", a))
+        self.assertEqual(_decide([(a, 0.9), (b, 0.88)], values)[:2], ("AMBIGUOUS", None))
+        self.assertEqual(_decide([(a, 0.40)], values)[:2], ("MANUAL_REVIEW", None))
+        self.assertEqual(_decide([(a, 0.40)], values.model_copy(update={"manual_review_on_uncertain": False}))[:2],
+                         ("AMBIGUOUS", None))
+        self.assertEqual(_decide([(a, 0.1)], values)[:2], ("NO_MATCH", None))
+
+    def test_settings_validation_refuses_loosened_or_inconsistent_values(self):
+        for bad in ({"review_threshold": 0.6, "match_threshold": 0.5}, {"active_provider": "cloud"},
+                    {"approved_providers": ["unknown"]}, {"min_brightness": 200, "max_brightness": 100}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                RecognitionSettings(**bad)
+
+    def test_roles(self):
+        self.assertIn("face_recognition:identity", permissions_for("OWNER"))
+        self.assertIn("face_recognition:run", permissions_for("DEVELOPER"))
+        self.assertNotIn("face_recognition:identity", permissions_for("DEVELOPER"))
+        self.assertNotIn("face_recognition:run", permissions_for("VIEWER"))
+
+
+class FaceRecognitionPortalTests(PortalCase):
+    extra_settings = {"biometric_encryption_keys": keyring("bio-test-v1")}
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.engine_fake = FrameEngine()
+        self.app.state.face_engine = self.engine_fake
+
+    # --- helpers ---
+
+    def frames(self, steps, identity=0, flat=False, faces=1):
+        out = []
+        for index, step in enumerate(steps):
+            for jitter in (0, 0.5, 1):
+                landmarks = real_head(step, jitter) if not flat or index == 0 else flat_photo(
+                    *{"TURN_LEFT": (35, 0), "TURN_RIGHT": (-35, 0), "LOOK_UP": (0, -30), "LOOK_DOWN": (0, 30)}[step])
+                out.append((index, self.engine_fake.frame(landmarks, faces, identity)))
+        return out
+
+    async def upload(self, browser, path, files, fields=None):
+        raw, content_type = multipart(fields or {}, [(name, f"f{i}.png", "image/png", data) for i, (name, data) in enumerate(files)])
+        sent = {"cookie": "; ".join(f"{k}={v}" for k, v in browser.cookies.items()), "X-Portal-Request": "1"}
+        return await call(self.app, path, "POST", raw=raw, content_type=content_type, headers=sent)
+
+    async def enroll(self, browser, identity_id, identity):
+        data = self.engine_fake.frame(real_head("LOOK_STRAIGHT"), 1, identity)
+        return await self.upload(browser, f"{BASE}/identities/{identity_id}/enroll", [("frames", data)],
+                                 {"consent": "true", "notice_version": NOTICE_VERSION})
+
+    async def recognize(self, browser, identity=0, flat=False, faces=1, body=None):
+        code, session, _ = await browser.post(f"{BASE}/sessions", {"environment": "SANDBOX"} | (body or {}))
+        self.assertEqual(code, 201, session)
+        steps = [item["step"] for item in session["challenge_steps"]]
+        self.assertEqual(steps[0], "LOOK_STRAIGHT")
+        frames = self.frames(steps, identity, flat, faces)
+        code, captured, _ = await self.upload(browser, f"{BASE}/sessions/{session['id']}/capture",
+                                              [("frames", data) for _, data in frames],
+                                              {"steps": ",".join(str(index) for index, _ in frames)})
+        self.assertEqual(code, 200, captured)
+        if captured["status"] == "COMPLETED":
+            return captured
+        code, result, _ = await browser.post(f"{BASE}/sessions/{session['id']}/verify?environment=SANDBOX")
+        self.assertEqual(code, 200, result)
+        return result
+
+    async def seeded(self):
+        browser, _ = await self.approved_partner()
+        code, seeded, _ = await browser.post(f"{BASE}/identities/seed")
+        self.assertEqual(code, 200, seeded)
+        by_reference = {item["kyc_reference"]: item for item in seeded["items"]}
+        return browser, by_reference
+
+    # --- tests ---
+
+    async def test_camera_flow_matches_an_enrolled_mock_identity_and_counts_usage(self):
+        browser, people = await self.seeded()
+        dara = people["SBX-KYC-0001"]
+        code, enrolled, _ = await self.enroll(browser, dara["id"], 3)
+        self.assertEqual(code, 200, enrolled)
+        self.assertEqual(enrolled["enrollment_status"], "ENROLLED")
+        self.assertEqual(enrolled["consent"]["notice_version"], NOTICE_VERSION)
+
+        code, session, _ = await browser.post(f"{BASE}/sessions", {"environment": "SANDBOX"})
+        preview = self.engine_fake.frame(real_head("LOOK_STRAIGHT"), 1, 3)
+        code, feedback, _ = await self.upload(browser, f"{BASE}/sessions/{session['id']}/preview?environment=SANDBOX",
+                                              [("frame", preview)])
+        self.assertEqual((code, feedback["state"]), (200, "FACE_DETECTED"), feedback)
+        none = self.engine_fake.frame(real_head("LOOK_STRAIGHT"), 0, 3)
+        code, feedback, _ = await self.upload(browser, f"{BASE}/sessions/{session['id']}/preview?environment=SANDBOX",
+                                              [("frame", none)])
+        self.assertEqual(feedback["state"], "NO_FACE")
+
+        result = await self.recognize(browser, identity=3, body={"claimed_name": "Dara Sok"})
+        self.assertEqual(result["result_status"], "MATCHED", result)
+        self.assertEqual(result["identity"]["full_name_en"], "Sok Dara")
+        self.assertEqual(result["identity"]["full_name_km"], "សុខ ដារា")
+        self.assertEqual(result["kyc_status"], "VERIFIED")
+        self.assertTrue(result["reference_id"].startswith("FR-"))
+        self.assertEqual(result["announcement"]["text_en"], "Welcome, Sok Dara.")
+        self.assertEqual(result["name_check"]["result"], "MATCH")
+        self.assertIn("CHALLENGE_COMPLETED", result["liveness"]["reason_codes"])
+        self.assertTrue(result["liveness"]["accepted_uncalibrated"])
+        self.assertNotIn("scores", result["quality"])
+        self.assertNotIn("match", result)  # scores stay server-side
+
+        code, again, _ = await browser.post(f"{BASE}/sessions/{result['id']}/verify?environment=SANDBOX")
+        self.assertEqual((code, again["result_status"]), (200, "MATCHED"))  # idempotent
+
+        code, history, _ = await browser.get(f"{BASE}/history?environment=SANDBOX")
+        self.assertEqual(code, 200, history)
+        self.assertIn(result["reference_id"], [item["reference_id"] for item in history["items"]])
+        self.assertNotIn("identity", history["items"][0])
+        with Session(self.engine) as db:
+            session_row = db.get(PartnerFaceSession, UUID(result["id"]))
+            self.assertIsNone(session_row.probe_ciphertext)  # cleared once decided
+            logs = db.scalars(sa.select(PartnerApiLog).where(PartnerApiLog.source == "PORTAL")).all()
+            self.assertGreaterEqual(len(logs), 3)
+            self.assertEqual({row.service for row in logs}, {"FACE_RECOGNITION"})
+            usage = db.scalar(sa.select(sa.func.sum(PartnerUsage.requests)).where(PartnerUsage.metric == "service:FACE_RECOGNITION"))
+            self.assertGreaterEqual(usage, 3)
+        actions = await self.audit_actions(browser)
+        for action in ("FACE_ENROLLMENT_CREATED", "FACE_RECOGNITION_STARTED", "FACE_RECOGNITION_COMPLETED"):
+            self.assertIn(action, actions)
+
+    async def test_unknown_face_revoked_enrollment_and_ambiguous_matches_identify_nobody(self):
+        browser, people = await self.seeded()
+        await self.enroll(browser, people["SBX-KYC-0001"]["id"], 3)
+        result = await self.recognize(browser, identity=9)
+        self.assertEqual(result["result_status"], "NO_MATCH", result)
+        self.assertIsNone(result["identity"])
+
+        await self.enroll(browser, people["SBX-KYC-0002"]["id"], 3)  # the same face enrolled twice
+        result = await self.recognize(browser, identity=3)
+        self.assertEqual(result["result_status"], "AMBIGUOUS", result)
+        self.assertIsNone(result["identity"])
+        self.assertIsNone(result["announcement"])
+
+        code, revoked, _ = await browser.post(f"{BASE}/identities/{people['SBX-KYC-0002']['id']}/revoke", {"reason": "Consent withdrawn"})
+        self.assertEqual((code, revoked["enrollment_status"], revoked["has_template"]), (200, "REVOKED", False))
+        self.assertIsNotNone(revoked["consent"]["withdrawn_at"])
+        result = await self.recognize(browser, identity=3)
+        self.assertEqual(result["identity"]["kyc_reference"], "SBX-KYC-0001")
+
+        code, deleted, _ = await browser.post(f"{BASE}/identities/{people['SBX-KYC-0001']['id']}/deletion-request")
+        self.assertEqual(deleted["enrollment_status"], "DELETION_REQUESTED")
+        result = await self.recognize(browser, identity=3)
+        self.assertEqual(result["result_status"], "NO_MATCH")
+
+    async def test_pending_kyc_cannot_enroll_and_consent_is_required(self):
+        browser, people = await self.seeded()
+        code, refused, _ = await self.enroll(browser, people["SBX-KYC-0003"]["id"], 4)
+        self.assertEqual(code, 409, refused)
+        data = self.engine_fake.frame(real_head("LOOK_STRAIGHT"), 1, 4)
+        code, refused, _ = await self.upload(browser, f"{BASE}/identities/{people['SBX-KYC-0001']['id']}/enroll",
+                                             [("frames", data)], {"consent": "false", "notice_version": NOTICE_VERSION})
+        self.assertEqual(code, 422, refused)
+        code, refused, _ = await browser.post(f"{BASE}/identities", {"kyc_reference": "X-1", "full_name_km": "សុខ",
+                                                                     "synthetic_data_confirmed": False})
+        self.assertEqual(code, 422, refused)
+
+    async def test_liveness_and_quality_failures(self):
+        browser, people = await self.seeded()
+        await self.enroll(browser, people["SBX-KYC-0001"]["id"], 3)
+        result = await self.recognize(browser, identity=3, flat=True)
+        self.assertEqual(result["result_status"], "LIVENESS_FAILED", result)
+        self.assertIsNone(result["identity"])
+        result = await self.recognize(browser, identity=3, faces=0)
+        self.assertEqual(result["result_status"], "POOR_QUALITY", result)
+        self.assertIn("FACE_NOT_DETECTED", result["reason_codes"])
+
+    async def test_sandbox_scenarios_through_the_partner_api_use_keys_logs_and_quota(self):
+        browser, _ = await self.approved_partner()
+        org = await self.environment_org(browser)
+        _, secret = await self.sandbox_key(browser, permissions=["recognition:write", "recognition:read"])
+        headers = {"X-API-Key": secret, "X-Organization-ID": org}
+        api = self.browser()
+        code, capabilities, _ = await api.get("/v1/face-recognition/partner-capabilities", headers=headers)
+        self.assertEqual(code, 200, capabilities)
+        self.assertTrue(capabilities["available"])
+        self.assertEqual(len(capabilities["scenarios"]), 10)
+        for scenario, (_, expected, reasons) in SCENARIOS.items():
+            code, session, _ = await api.post("/v1/face-recognition/sessions", {"scenario": scenario}, headers=headers)
+            if expected is None:
+                self.assertEqual((code, session["reason_code"]), (403, "FACE_RECOGNITION_PERMISSION_DENIED"), session)
+                continue
+            self.assertEqual(code, 201, session)
+            code, result, _ = await api.post(f"/v1/face-recognition/sessions/{session['id']}/verify", headers=headers)
+            with self.subTest(scenario=scenario):
+                self.assertEqual((code, result["result_status"]), (200, expected), result)
+                self.assertTrue(result["simulated"])
+                self.assertIn(reasons[0], result["reason_codes"])
+                self.assertEqual(result["identity"] is not None, expected == "MATCHED")
+        code, history, _ = await api.get("/v1/face-recognition/history?result_status=MATCHED", headers=headers)
+        self.assertEqual((code, history["total"]), (200, 1), history)
+        code, one, _ = await api.get(f"/v1/face-recognition/sessions/{history['items'][0]['id']}", headers=headers)
+        self.assertEqual(one["identity"]["full_name_en"], "Sok Dara")
+        with Session(self.engine) as db:
+            endpoints = set(db.scalars(sa.select(PartnerApiLog.endpoint).where(PartnerApiLog.source == "API")))
+            self.assertIn("/v1/face-recognition/sessions/{session_id}/verify", endpoints)
+            usage = db.scalar(sa.select(sa.func.sum(PartnerUsage.requests)).where(PartnerUsage.metric == "service:FACE_RECOGNITION"))
+            self.assertGreaterEqual(usage, 18)
+
+    async def test_service_must_be_enabled_and_keys_need_the_recognition_scope(self):
+        browser, _ = await self.approved_partner()
+        org = await self.environment_org(browser)
+        _, secret = await self.sandbox_key(browser)  # default scopes: no recognition
+        api = self.browser()
+        code, refused, _ = await api.post("/v1/face-recognition/sessions", {}, headers={"X-API-Key": secret, "X-Organization-ID": org})
+        self.assertEqual(code, 403, refused)
+        with Session(self.engine) as db, db.begin():
+            quota = db.scalar(sa.select(PartnerQuota).where(PartnerQuota.environment == "SANDBOX"))
+            quota.allowed_services = [item for item in quota.allowed_services if item != "FACE_RECOGNITION"]
+        code, refused, _ = await browser.post(f"{BASE}/sessions", {"environment": "SANDBOX"})
+        self.assertEqual((code, refused["reason_code"]), (403, "SERVICE_NOT_ENABLED"), refused)
+
+    async def test_production_stays_closed_until_enabled_and_the_biometric_gate_is_ready(self):
+        browser, _ = await self.approved_partner()
+        org = await self.environment_org(browser)
+        _, secret = await self.sandbox_key(browser)
+        code, created, _ = await self.browser().post(
+            "/v1/kyc/sessions", {"user_id": "go-live-test", "country": "KH", "expected_document_type": "KH_NATIONAL_ID",
+                                 "verification_level": "DOCUMENT_ONLY"}, headers={"X-API-Key": secret, "X-Organization-ID": org})
+        from kyc.db.models import KYCSession
+        from kyc.domain.enums import SessionStatus
+        with Session(self.engine) as db, db.begin():
+            db.execute(sa.update(KYCSession).where(KYCSession.id == UUID(created["session_id"])).values(status=SessionStatus.VERIFIED))
+        code, submitted, _ = await browser.post("/api/partner/go-live", SUBMISSION)
+        admin = await self.admin()
+        code, approved, _ = await admin.post(f"/api/admin/go-live/{submitted['id']}/approve", {"note": "Use case checked."})
+        self.assertEqual(code, 200, approved)
+        with Session(self.engine) as db:
+            production = db.scalar(sa.select(PartnerQuota).where(PartnerQuota.environment == "PRODUCTION"))
+            self.assertNotIn("FACE_RECOGNITION", production.allowed_services)  # opt-in per partner
+        code, refused, _ = await browser.post(f"{BASE}/sessions", {"environment": "PRODUCTION", "scenario": "ENROLLED_MATCH"})
+        self.assertEqual((code, refused["reason_code"]), (422, "SCENARIOS_SANDBOX_ONLY"), refused)
+        with Session(self.engine) as db, db.begin():
+            quota = db.scalar(sa.select(PartnerQuota).where(PartnerQuota.environment == "PRODUCTION"))
+            quota.allowed_services = [*quota.allowed_services, "FACE_RECOGNITION"]
+        code, refused, _ = await browser.post(f"{BASE}/sessions", {"environment": "PRODUCTION"})
+        self.assertEqual((code, refused["reason_code"]), (409, "PRODUCTION_RECOGNITION_NOT_ENABLED"), refused)
+        code, current, _ = await admin.get("/api/admin/face-recognition/settings")
+        code, saved, _ = await admin.put("/api/admin/face-recognition/settings",
+                                         {"settings": current["settings"] | {"production_enabled": True}, "reason": "Pilot approval"})
+        self.assertEqual(code, 200, saved)
+        code, refused, _ = await browser.post(f"{BASE}/sessions", {"environment": "PRODUCTION"})
+        self.assertEqual((code, refused["reason_code"]), (503, "PRODUCTION_RECOGNITION_NOT_READY"), refused)
+        self.assertEqual(refused["result"], "TECHNICAL_ERROR")
+
+    async def test_superadmin_overview_settings_logs_review_and_enrollment_management(self):
+        browser, people = await self.seeded()
+        await self.enroll(browser, people["SBX-KYC-0001"]["id"], 3)
+        await self.recognize(browser, identity=3)
+        code, scenario, _ = await browser.post(f"{BASE}/sessions", {"environment": "SANDBOX", "scenario": "KYC_NOT_VERIFIED"})
+        code, review, _ = await browser.post(f"{BASE}/sessions/{scenario['id']}/verify?environment=SANDBOX")
+        self.assertEqual(review["review_status"], "PENDING")
+        admin = await self.admin()
+
+        code, overview, _ = await admin.get("/api/admin/face-recognition/overview?environment=SANDBOX")
+        self.assertEqual(code, 200, overview)
+        totals = overview["totals"]
+        self.assertEqual((totals["matched"], totals["manual_review"], totals["review_queue"], totals["enrolled_sandbox"]), (1, 1, 1, 1))
+        self.assertEqual(totals["success_rate"], 0.5)
+
+        code, enrollments, _ = await admin.get("/api/admin/face-recognition/enrollments?search=sbx-kyc-0001")
+        self.assertEqual((code, enrollments["total"]), (200, 1), enrollments)
+        row = enrollments["items"][0]
+        self.assertNotIn("full_name_km", row)  # superadmins see metadata, not names or templates
+        self.assertNotIn("template_ciphertext", str(row))
+
+        code, logs, _ = await admin.get("/api/admin/face-recognition/logs?environment=SANDBOX")
+        self.assertEqual((code, logs["total"]), (200, 2), logs)
+        self.assertEqual({item["provider"] for item in logs["items"]}, {"opencv-sface"})
+        self.assertTrue(all(item["audit_reference"] for item in logs["items"]))
+
+        code, queue, _ = await admin.get("/api/admin/face-recognition/review-queue")
+        self.assertEqual(queue["total"], 1)
+        code, decided, _ = await admin.post(f"/api/admin/face-recognition/sessions/{scenario['id']}/review",
+                                            {"decision": "REJECTED", "note": "Simulated: KYC not verified."})
+        self.assertEqual((code, decided["review_status"]), (200, "REJECTED"), decided)
+
+        code, revoked, _ = await admin.post(f"/api/admin/face-recognition/enrollments/{row['id']}/revoke",
+                                            {"environment": "SANDBOX", "partner_id": row["partner"]["id"], "reason": "Retention review"})
+        self.assertEqual(code, 200, revoked)
+        result = await self.recognize(browser, identity=3)
+        self.assertEqual(result["result_status"], "NO_MATCH")
+
+        code, _, _ = await browser.post(f"{BASE}/identities/{row['id']}/deletion-request")
+        code, done, _ = await admin.post(f"/api/admin/face-recognition/enrollments/{row['id']}/complete-deletion",
+                                         {"partner_id": row["partner"]["id"]})
+        self.assertEqual(code, 200, done)
+        with Session(self.engine) as db:
+            tombstone = db.get(PartnerFaceIdentity, UUID(row["id"]))
+            self.assertEqual((tombstone.enrollment_status, tombstone.full_name_km), ("DELETED", "[deleted]"))
+
+        code, current, _ = await admin.get("/api/admin/face-recognition/settings")
+        self.assertEqual(code, 200, current)
+        code, refused, _ = await admin.put("/api/admin/face-recognition/settings",
+                                           {"settings": current["settings"] | {"review_threshold": 0.9}, "reason": "Typo test"})
+        self.assertEqual(code, 422, refused)
+        code, saved, _ = await admin.put("/api/admin/face-recognition/settings",
+                                         {"settings": current["settings"] | {"enabled": False}, "reason": "Maintenance window"})
+        self.assertEqual((code, saved["version"]), (200, 1), saved)
+        code, refused, _ = await browser.post(f"{BASE}/sessions", {"environment": "SANDBOX"})
+        self.assertEqual((code, refused["reason_code"]), (503, "FACE_RECOGNITION_DISABLED"), refused)
+        with Session(self.engine) as db:
+            actions = set(db.scalars(sa.select(PartnerAuditLog.action)))
+        self.assertTrue({"FACE_RECOGNITION_SETTINGS_CHANGED", "FACE_RECOGNITION_REVIEWED", "FACE_ENROLLMENT_REVOKED_BY_ADMIN",
+                         "FACE_DELETION_COMPLETED"} <= actions)
+
+    async def test_portal_permissions(self):
+        browser, _ = await self.register()
+        code, refused, _ = await browser.post(f"{BASE}/sessions", {"environment": "SANDBOX"})
+        self.assertEqual(code, 403, refused)  # pending partner
+        code, refused, _ = await self.browser().post(f"{BASE}/sessions", {"environment": "SANDBOX"})
+        self.assertEqual(code, 401, refused)
+
+
+if __name__ == "__main__":
+    unittest.main()

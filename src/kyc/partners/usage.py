@@ -29,13 +29,15 @@ from kyc.tenancy.keys import CLIENT_TOKEN_PREFIX, display_prefix
 
 log = logging.getLogger("kyc.partners.usage")
 
-SERVICES = (("DOCUMENT", re.compile(r"^/v1/kyc/[^/]+/documents")), ("FACE_MATCH", re.compile(r"^/v1/kyc/[^/]+/selfie$")),
+SERVICES = (("FACE_RECOGNITION", re.compile(r"^/v1/face-recognition/(sessions|history|partner-capabilities)")),
+            ("DOCUMENT", re.compile(r"^/v1/kyc/[^/]+/documents")), ("FACE_MATCH", re.compile(r"^/v1/kyc/[^/]+/selfie$")),
             ("LIVENESS", re.compile(r"^/v1/kyc/[^/]+/liveness")), ("NFC", re.compile(r"^/v1/kyc/[^/]+/nfc")),
             ("DECISION", re.compile(r"^/v1/kyc/[^/]+/verify$")), ("SESSION", re.compile(r"^/v1/kyc/sessions$")),
             ("RESULTS", re.compile(r"^/v1/kyc/[^/]+/(result|government-verification)$")),
             ("WEBHOOKS", re.compile(r"^/v1/webhooks")), ("SESSION", re.compile(r"^/v1/kyc/")))
 # Which registration services a call needs (any one of them).
-SERVICE_REQUIREMENTS = {"DOCUMENT": {"OCR", "MRZ"}, "FACE_MATCH": {"FACE_MATCH"}, "LIVENESS": {"LIVENESS"}, "NFC": {"NFC"}}
+SERVICE_REQUIREMENTS = {"DOCUMENT": {"OCR", "MRZ"}, "FACE_MATCH": {"FACE_MATCH"}, "LIVENESS": {"LIVENESS"}, "NFC": {"NFC"},
+                        "FACE_RECOGNITION": {"FACE_RECOGNITION"}}
 ERROR_MESSAGES = {400: "Bad request", 401: "Not authenticated", 403: "Not allowed", 404: "Not found", 409: "Conflict",
                   411: "Length required", 413: "Upload too large", 415: "Unsupported media type", 422: "Validation failed",
                   429: "Rate or quota limit reached", 500: "Internal error", 503: "Temporarily unavailable"}
@@ -45,7 +47,7 @@ UNCOUNTED_REASONS = {"DAILY_QUOTA_EXCEEDED", "MONTHLY_QUOTA_EXCEEDED", "RATE_LIM
 # Per-frame liveness and document guidance (≈90 calls a minute while a camera is open) and the capture
 # device's own status polling are steps inside one verification, not requests the partner makes.
 # They are logged but not counted, or a couple of liveness runs would use up a sandbox day.
-UNCOUNTED_ROUTE = re.compile(r"/(liveness|documents)/guide$|/capture-(status|context)$")
+UNCOUNTED_ROUTE = re.compile(r"/(liveness|documents)/guide$|/capture-(status|context)$|^/v1/face-recognition/sessions/[^/]+/preview$")
 
 
 def counted(route: str, method: str, bearer: bool) -> bool:

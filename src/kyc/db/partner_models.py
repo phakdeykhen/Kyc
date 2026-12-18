@@ -248,7 +248,7 @@ class PartnerApiLog(Record, Base):
     details: Mapped[dict] = mapped_column(JSON_VALUE, default=dict)
     __table_args__ = (partner_fk(),
                       sa.CheckConstraint(ENVIRONMENT_CHECK, name="environment"),
-                      sa.CheckConstraint("source IN ('API', 'PLAYGROUND')", name="log_source"),
+                      sa.CheckConstraint("source IN ('API', 'PLAYGROUND', 'PORTAL')", name="log_source"),
                       sa.UniqueConstraint("request_id", name="uq_partner_api_logs_request_id"),
                       sa.Index("ix_partner_api_logs_env_created", "partner_id", "environment", "created_at"),
                       sa.Index("ix_partner_api_logs_endpoint", "partner_id", "environment", "endpoint"))
@@ -714,6 +714,109 @@ class PlatformSettingVersion(Record, Base):
     )
 
 
+class PartnerFaceIdentity(Record, Base):
+    """Sandbox mock KYC identity for face recognition tests (synthetic people only).
+
+    The face template, when enrolled, is sealed with the biometric keyring (never the PII
+    keyring) and bound to the partner and record. Production enrollments are not stored here:
+    they live in the existing optional face-identity tables (`face_subjects`, `face_enrollments`,
+    `face_templates`), linked to a verified KYC session.
+    """
+
+    __tablename__ = "partner_face_identities"
+    partner_id: Mapped[UUID] = mapped_column(sa.Uuid)
+    environment: Mapped[str] = mapped_column(sa.String(16), default="SANDBOX", server_default="SANDBOX")
+    kyc_reference: Mapped[str] = mapped_column(sa.String(64))
+    full_name_km: Mapped[str] = mapped_column(sa.String(200))
+    full_name_en: Mapped[str | None] = mapped_column(sa.String(200))
+    name_variants: Mapped[list] = mapped_column(JSON_VALUE, default=list)
+    kyc_status: Mapped[str] = mapped_column(sa.String(16), default="VERIFIED", server_default="VERIFIED")
+    enrollment_status: Mapped[str] = mapped_column(sa.String(20), default="NOT_ENROLLED", server_default="NOT_ENROLLED")
+    consent_purpose: Mapped[str | None] = mapped_column(sa.String(80))
+    consent_notice_version: Mapped[str | None] = mapped_column(sa.String(80))
+    consent_granted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    consent_withdrawn_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    enrolled_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    enrollment_expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    revoked_by: Mapped[str | None] = mapped_column(sa.String(128))
+    revocation_reason: Mapped[str | None] = mapped_column(sa.String(300))
+    deletion_requested_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    deletion_requested_by: Mapped[str | None] = mapped_column(sa.String(128))
+    deleted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    template_ciphertext: Mapped[bytes | None] = mapped_column(sa.LargeBinary, deferred=True)
+    template_key_version: Mapped[str | None] = mapped_column(sa.String(64))
+    template_model: Mapped[str | None] = mapped_column(sa.String(160))
+    created_by_user_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    updated_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), default=now, server_default=sa.func.now(), onupdate=now)
+    __table_args__ = (partner_fk(),
+                      sa.CheckConstraint("environment = 'SANDBOX'", name="face_identity_sandbox_only"),
+                      sa.CheckConstraint("kyc_status IN ('VERIFIED', 'PENDING', 'REJECTED')", name="face_identity_kyc_status"),
+                      sa.CheckConstraint("enrollment_status IN ('NOT_ENROLLED', 'ENROLLED', 'REVOKED', 'DELETION_REQUESTED', 'DELETED')",
+                                         name="face_identity_enrollment_status"),
+                      sa.CheckConstraint("(template_ciphertext IS NULL) = (template_key_version IS NULL)", name="face_identity_template_key"),
+                      sa.UniqueConstraint("partner_id", "kyc_reference", name="uq_partner_face_identities_reference"),
+                      sa.Index("ix_partner_face_identities_status", "partner_id", "enrollment_status"))
+
+
+class PartnerFaceSession(Record, Base):
+    """One face recognition request (portal camera or partner API), in either environment.
+
+    Holds metadata, outcome and a short-lived sealed probe template only. Face images are
+    processed in request memory and discarded; the probe is cleared when the request completes
+    or expires. Matched identities are referenced by ID, never copied here.
+    """
+
+    __tablename__ = "partner_face_sessions"
+    partner_id: Mapped[UUID] = mapped_column(sa.Uuid)
+    environment: Mapped[str] = mapped_column(sa.String(16))
+    organization_id: Mapped[UUID] = mapped_column(sa.Uuid)
+    reference_id: Mapped[str] = mapped_column(sa.String(24))
+    source: Mapped[str] = mapped_column(sa.String(12))
+    api_key_prefix: Mapped[str | None] = mapped_column(sa.String(16))
+    status: Mapped[str] = mapped_column(sa.String(16), default="CREATED", server_default="CREATED")
+    result_status: Mapped[str | None] = mapped_column(sa.String(20))
+    reason_codes: Mapped[list] = mapped_column(JSON_VALUE, default=list)
+    challenge_steps: Mapped[list] = mapped_column(JSON_VALUE, default=list)
+    quality: Mapped[dict] = mapped_column(JSON_VALUE, default=dict)
+    liveness: Mapped[dict] = mapped_column(JSON_VALUE, default=dict)
+    match: Mapped[dict] = mapped_column(JSON_VALUE, default=dict)
+    name_check: Mapped[dict] = mapped_column(JSON_VALUE, default=dict)
+    claimed_name: Mapped[str | None] = mapped_column(sa.String(200))
+    matched_identity_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    provider: Mapped[str] = mapped_column(sa.String(60))
+    settings_version: Mapped[int | None] = mapped_column(sa.Integer)
+    scenario: Mapped[str | None] = mapped_column(sa.String(32))
+    simulated: Mapped[bool] = mapped_column(sa.Boolean, default=False, server_default=sa.false())
+    probe_ciphertext: Mapped[bytes | None] = mapped_column(sa.LargeBinary, deferred=True)
+    probe_key_version: Mapped[str | None] = mapped_column(sa.String(64))
+    error_code: Mapped[str | None] = mapped_column(sa.String(60))
+    processing_ms: Mapped[int] = mapped_column(sa.Integer, default=0, server_default="0")
+    created_by: Mapped[str] = mapped_column(sa.String(128))
+    audit_reference: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    captured_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    review_status: Mapped[str] = mapped_column(sa.String(16), default="NONE", server_default="NONE")
+    reviewed_by: Mapped[str | None] = mapped_column(sa.String(128))
+    reviewed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    review_note: Mapped[str | None] = mapped_column(sa.String(500))
+    __table_args__ = (partner_fk(),
+                      sa.CheckConstraint(ENVIRONMENT_CHECK, name="environment"),
+                      sa.CheckConstraint("source IN ('PORTAL', 'API', 'PLAYGROUND')", name="face_session_source"),
+                      sa.CheckConstraint("status IN ('CREATED', 'CAPTURED', 'COMPLETED', 'EXPIRED')", name="face_session_status"),
+                      sa.CheckConstraint("result_status IS NULL OR result_status IN ('MATCHED', 'NO_MATCH', 'AMBIGUOUS', "
+                                         "'LIVENESS_FAILED', 'POOR_QUALITY', 'MANUAL_REVIEW', 'TECHNICAL_ERROR')",
+                                         name="face_session_result"),
+                      sa.CheckConstraint("review_status IN ('NONE', 'PENDING', 'CONFIRMED', 'REJECTED')", name="face_session_review"),
+                      sa.CheckConstraint("(probe_ciphertext IS NULL) = (probe_key_version IS NULL)", name="face_session_probe_key"),
+                      sa.CheckConstraint("environment = 'SANDBOX' OR (scenario IS NULL AND simulated = false)",
+                                         name="face_session_scenarios_sandbox_only"),
+                      sa.UniqueConstraint("reference_id", name="uq_partner_face_sessions_reference"),
+                      sa.Index("ix_partner_face_sessions_created", "partner_id", "environment", "created_at"),
+                      sa.Index("ix_partner_face_sessions_review", "review_status", "created_at"))
+
+
 PARTNER_TABLES = (
     "partners", "partner_applications", "partner_users", "partner_user_roles", "partner_environments",
     "partner_api_keys", "partner_api_key_permissions", "partner_webhooks", "partner_webhook_events",
@@ -721,6 +824,7 @@ PARTNER_TABLES = (
     "partner_test_documents", "partner_test_verifications", "partner_go_live_requests", "partner_subscriptions",
     "partner_invoices", "partner_audit_logs",
     "usage_ledger", "invoice_items", "payments", "support_issues", "partner_notifications",
+    "partner_face_identities", "partner_face_sessions",
 )
 # Catalogue tables with no partner data; platform-only tables guarded by `app.partner_scope = 'platform'`.
 CATALOGUE_TABLES = ("partner_roles", "partner_permissions")

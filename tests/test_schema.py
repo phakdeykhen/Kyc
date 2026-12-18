@@ -56,7 +56,7 @@ class SchemaTests(unittest.TestCase):
             # Partner developer portal (migration 0015)
             "partners", "partner_applications", "partner_users", "partner_roles", "partner_permissions",
             "partner_user_roles", "partner_environments", "partner_api_keys", "partner_api_key_permissions",
-            "partner_webhooks", "partner_webhook_events", "partner_webhook_deliveries", "partner_api_logs",
+            "partner_webhooks", "partner_webhook_events", "partner_webhook_deliveries", "partner_api_logs", "partner_face_identities", "partner_face_sessions",
             "partner_usage", "partner_quotas", "partner_test_applicants", "partner_test_documents",
             "partner_test_verifications", "partner_go_live_requests", "partner_subscriptions", "partner_invoices",
             "partner_audit_logs", "platform_admins", "portal_sessions", "platform_notifications",
@@ -118,14 +118,14 @@ class SchemaTests(unittest.TestCase):
         command.upgrade(config, "head", sql=True)
         sql = output.getvalue()
         self.assertEqual(sql.count("CREATE POLICY tenant_isolation"), 44)
-        self.assertEqual(sql.count("FORCE ROW LEVEL SECURITY"), 44 + 34)
+        self.assertEqual(sql.count("FORCE ROW LEVEL SECURITY"), 44 + 36)
         self.assertIn("TIMESTAMP WITH TIME ZONE", sql)
         self.assertIn("JSONB", sql)
         self.assertIn("UUID", sql)
         self.assertIn("WITH CHECK", sql)
         self.assertIn("NULLIF(current_setting('app.organization_id', true), '')::uuid", sql)
         # Partner portal: 25 partner tables + 8 platform tables + partner announcements, each with forced RLS.
-        self.assertEqual(sql.count("CREATE POLICY partner_isolation"), 34)
+        self.assertEqual(sql.count("CREATE POLICY partner_isolation"), 36)
 
     def test_migrations_preserve_existing_security_logging(self):
         logger = logging.getLogger("kyc.security")

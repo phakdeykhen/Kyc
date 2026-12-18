@@ -18,8 +18,10 @@ from kyc.webhooks.events import EVENT_TYPES, TEST_EVENT
 from kyc.webhooks.signing import DEFAULT_TOLERANCE_SECONDS, SIGNATURE_HEADER
 
 # Partner-facing API areas. Platform administration, reviewer and application-integration routes stay out.
-DOCUMENTED_PREFIXES = ("/v1/kyc/", "/v1/document-types", "/v1/countries", "/v1/webhooks")
-GROUPS = (("Sessions", r"^/v1/kyc/(sessions|\{session_id\})$|/client-token$|/consent$"),
+DOCUMENTED_PREFIXES = ("/v1/kyc/", "/v1/document-types", "/v1/countries", "/v1/webhooks", "/v1/face-recognition/sessions",
+                       "/v1/face-recognition/history", "/v1/face-recognition/partner-capabilities")
+GROUPS = (("Face recognition", r"^/v1/face-recognition/"),
+          ("Sessions", r"^/v1/kyc/(sessions|\{session_id\})$|/client-token$|/consent$"),
           ("Documents", r"/documents"), ("Selfie and face match", r"/selfie$"), ("Liveness", r"/liveness"),
           ("NFC chip", r"/nfc"), ("Decision and results", r"/verify$|/result$|/government-verification$"),
           ("Data rights", r"/erase$"), ("Reference data", r"document-types|countries"), ("Webhooks", r"^/v1/webhooks"))
@@ -331,6 +333,13 @@ def guides(settings) -> list[dict]:
             f"Monthly and daily quotas apply per environment (sandbox defaults {settings.sandbox_monthly_quota}/month and {settings.sandbox_daily_limit}/day).",
             "When a limit is reached the API answers 429 (with Retry-After for the per-minute and daily limits). Refused calls do not count toward your quota.",
             "Usage, remaining quota and the services enabled for each environment are on the Usage & quotas page."]},
+        {"id": "face-recognition", "title": "Face recognition", "body": [
+            "Use a key with recognition:write (and recognition:read for history). Create a session with POST /v1/face-recognition/sessions; it returns a random head-movement challenge.",
+            "Optionally send single frames to /preview for positioning feedback (not stored, not counted). Then upload the challenge frames to /capture as multipart frames with steps (one step index per frame, e.g. 0,0,0,1,1,1,2,2,2). Frames must be raw, unmirrored camera frames; they are processed in memory and discarded.",
+            "Call /verify to search authorized, consented identities. Results: MATCHED, NO_MATCH, AMBIGUOUS, LIVENESS_FAILED, POOR_QUALITY, MANUAL_REVIEW or TECHNICAL_ERROR. Nobody is identified when confidence is insufficient.",
+            "Identity fields (Khmer and English name, KYC reference and status) are returned only for MATCHED. In production they also need results:identity on the key. Names are compared with an optional claimed_name separately from the face match; name similarity is never proof of identity.",
+            "In the sandbox, scenario returns labelled simulated outcomes (ENROLLED_MATCH, NOT_ENROLLED, NOT_FOUND, POOR_QUALITY, LIVENESS_FAILURE, MULTIPLE_MATCHES, REVOKED_ENROLLMENT, KYC_NOT_VERIFIED, API_TIMEOUT, INSUFFICIENT_PERMISSIONS). The sandbox only ever searches your mock identities; it can never reach production biometric records.",
+            "Face recognition is a separate service in your quota (FACE_RECOGNITION). Production stays closed until it is approved for your account."]},
         {"id": "uploads", "title": "Uploads", "body": [
             f"Document images up to {settings.max_capture_bytes // 1_000_000} MB, selfies up to {settings.max_selfie_bytes // 1_000_000} MB, JPEG or PNG, sent as multipart/form-data with a Content-Length.",
             "Passports use side DATA_PAGE; ID cards use FRONT and BACK."]},

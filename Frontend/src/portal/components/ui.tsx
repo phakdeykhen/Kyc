@@ -51,6 +51,8 @@ const TONES: Record<string, string> = {
   CREATED: "accent", IN_PROGRESS: "accent", NOT_DECIDED: "", CANCELLED: "", TECHNICAL_ERROR: "danger", REVIEW_OR_PASS: "warning", FAIL_OR_REVIEW: "warning", NOT_CONFIGURED: "warning",
   LIMIT_REACHED: "danger", DOWN: "danger", LOCKED: "danger", ACCOUNT_LOCKED: "danger", API_KEY_REVOKED_BY_ADMIN: "danger", PARTNER_SUSPENDED: "danger", READY: "success", NOT_READY: "warning", PASS: "success", DELIVERED: "success", COMPLETED: "success", PAID: "success", VERIFIED: "success",
   PENDING: "warning", MANUAL_REVIEW: "warning", SUBMITTED: "warning", UNDER_REVIEW: "warning", REVIEW: "warning", ISSUED: "warning", INVITED: "warning", DRAFT: "accent",
+  MATCHED: "success", ENROLLED: "success", CONFIRMED: "success", NO_MATCH: "", NOT_ENROLLED: "", AMBIGUOUS: "warning", POOR_QUALITY: "warning",
+  DELETION_REQUESTED: "warning", CAPTURED: "accent", LIVENESS_FAILED: "danger", DELETED: "danger",
   REJECTED: "danger", SUSPENDED: "danger", FAIL: "danger", FAILED: "danger", REVOKED: "danger", ABANDONED: "danger", EXPIRED: "danger", DISABLED: "danger", VOID: "danger",
 };
 

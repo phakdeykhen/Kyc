@@ -14,6 +14,7 @@ import { GoogleButton, OrDivider, useGoogleSignIn } from "../components/GoogleBu
 const STEPS = ["Company", "Contact", "Integration", "Your account"];
 const SERVICE_LABELS: Record<string, string> = {
   OCR: "Document OCR", MRZ: "MRZ reading & check digits", NFC: "ePassport NFC chip", FACE_MATCH: "Face matching", LIVENESS: "Liveness",
+  FACE_RECOGNITION: "Face recognition (identity lookup)",
 };
 
 interface Form {

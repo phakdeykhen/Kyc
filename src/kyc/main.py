@@ -55,6 +55,9 @@ from kyc.face_identity.service import FaceIdentityService
 from kyc.integrations.routes import router as integration_router
 from kyc.integrations.face import router as integration_face_router
 from kyc.partners.admin_routes import router as partner_admin_router
+from kyc.partners.face_recognition_routes import (admin_router as face_recognition_admin_router,
+                                                  api_router as face_recognition_api_router,
+                                                  portal_router as face_recognition_portal_router)
 from kyc.partners.admin_console import router as admin_console_router
 from kyc.partners.admin_operations import partner_router as announcements_router, router as admin_operations_router
 from kyc.partners.workspace_routes import applications_router as partner_applications_router, verifications_router as partner_verifications_router
@@ -72,6 +75,8 @@ SELFIE_PATH = re.compile(r"^/v1/kyc/[^/]+/selfie$")
 LIVENESS_PATH = re.compile(r"^/v1/kyc/[^/]+/liveness$")
 LIVENESS_FEEDBACK_PATH = re.compile(r"^/v1/kyc/[^/]+/liveness/(position|guide)$")
 NFC_PATH = re.compile(r"^/v1/kyc/[^/]+/nfc$")
+# Face recognition: one preview frame, or up to 12 challenge frames / 5 enrollment frames.
+FACE_RECOGNITION_FRAMES = re.compile(r"^(/v1|/api/partner)/face-recognition/(sessions/[^/]+/(capture|preview)|identities/[^/]+/enroll)$")
 JSON_BODY_LIMIT = 64 * 1024
 MULTIPART_OVERHEAD = 256 * 1024
 # Every request is bounded before form parsing. Keep permitted captures in RAM
@@ -253,6 +258,9 @@ def create_app(settings: Settings | None = None, database_engine: sa.Engine | No
                 settings_now = request.app.state.settings
                 frame_limit = min(settings_now.max_selfie_bytes, settings_now.max_liveness_bytes)
                 limit = frame_limit * (2 if feedback[1] == "guide" else 1) + MULTIPART_OVERHEAD
+            elif face := FACE_RECOGNITION_FRAMES.match(request.url.path):
+                frames = 1 if face[3] == "preview" else 12
+                limit = request.app.state.settings.max_selfie_bytes * frames + MULTIPART_OVERHEAD
             elif NFC_PATH.match(request.url.path):
                 limit = request.app.state.settings.max_nfc_bytes + MULTIPART_OVERHEAD
             elif re.fullmatch(r"/v1/((face-enrollments|recognition)/sessions|face-enrollment-sessions|recognition-sessions)/[^/]+/frames", request.url.path):
@@ -418,6 +426,7 @@ def create_app(settings: Settings | None = None, database_engine: sa.Engine | No
     application.include_router(review_router)
     application.include_router(tenant_router)
     application.include_router(webhook_router)
+    application.include_router(face_recognition_api_router)
     application.include_router(face_identity_router)
     application.include_router(integration_router)
     application.include_router(integration_face_router)
@@ -434,6 +443,8 @@ def create_app(settings: Settings | None = None, database_engine: sa.Engine | No
     application.include_router(admin_console_router)
     application.include_router(admin_operations_router)
     application.include_router(announcements_router)
+    application.include_router(face_recognition_portal_router)
+    application.include_router(face_recognition_admin_router)
     @application.get("/verify/{session_id}", include_in_schema=False)
     def hosted_verification(session_id: str):
         return FileResponse(CAPTURE_PAGE.parent / "hosted" / "index.html")

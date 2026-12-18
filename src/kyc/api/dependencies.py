@@ -106,7 +106,7 @@ def _provisioned_key(request: Request, api_key: str, organization_id: UUID) -> T
                 raise refuse(request, 401, "APPLICATION_DISABLED", "Valid credentials are required.")
             # Application keys cannot reach tenant administration or legacy result APIs.
             if not request.url.path.startswith(("/v1/verification-sessions", "/v1/face-enrollment-sessions",
-                                                "/v1/recognition-sessions", "/v1/integration/")):
+                                                "/v1/recognition-sessions", "/v1/integration/", "/v1/face-recognition/")):
                 raise refuse(request, 403, "APPLICATION_OUT_OF_SCOPE", "Use the application integration API.")
             from kyc.integrations.service import consume_counter
             consume_counter(db, organization_id, f"rate/{application.id}/{now:%Y%m%d%H%M}",

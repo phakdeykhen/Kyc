@@ -6,7 +6,8 @@ import type { NavTone } from "../nav";
 import type { ConsolePage } from "./consolePages";
 
 /** Pages that exist today. The router maps each key to its component (router/config.tsx). */
-export type AdminPage = "overview" | "partners" | "registrations" | "golive" | "sessions" | "review" | "inbox" | ConsolePage;
+export type AdminPage = "overview" | "partners" | "registrations" | "golive" | "sessions" | "review" | "inbox"
+  | "face-recognition" | "face-enrollments" | "face-settings" | "face-logs" | "face-review" | ConsolePage;
 
 export interface AdminNavItem {
   to: string;
@@ -52,6 +53,11 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     { to: "/admin/kyc/ocr", label: "OCR results", page: "kyc-ocr" },
     { to: "/admin/kyc/failures", label: "Failure reasons", page: "kyc-failures" },
     { to: "/admin/kyc/rules", label: "Rules & thresholds", page: "kyc-rules" },
+    { to: "/admin/kyc/face-recognition", label: "Face recognition", page: "face-recognition" },
+    { to: "/admin/kyc/face-recognition/enrollments", label: "Face enrollments", page: "face-enrollments" },
+    { to: "/admin/kyc/face-recognition/review", label: "Face review queue", page: "face-review" },
+    { to: "/admin/kyc/face-recognition/logs", label: "Face recognition logs", page: "face-logs" },
+    { to: "/admin/kyc/face-recognition/settings", label: "Face recognition settings", page: "face-settings" },
   ] },
   { id: "developers", label: "API & Developers", icon: Code2, tone: "teal", items: [
     { to: "/admin/developers/keys", label: "API keys", page: "api-keys" },

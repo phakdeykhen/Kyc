@@ -25,7 +25,7 @@ from kyc.tenancy.network import networks_within, parse_networks
 
 # Scopes a partner can grant. Key, application and face-identity administration stay with the platform.
 PARTNER_SCOPES = ("sessions:write", "sessions:read", "results:checks", "results:identity", "webhooks:manage",
-                  "usage:read", "data:erase")
+                  "usage:read", "data:erase", "recognition:write", "recognition:read")
 DEFAULT_SCOPES = ("sessions:write", "sessions:read")
 # Unmasked identity and erasure in production need an owner/admin (keys:manage_live), never a developer.
 SENSITIVE_LIVE_SCOPES = frozenset({"results:identity", "data:erase"})

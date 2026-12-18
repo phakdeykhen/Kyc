@@ -22,7 +22,7 @@ interface Usage {
 
 const tooltip = { contentStyle: { background: "var(--p-surface)", border: "1px solid var(--p-border)", borderRadius: 8, color: "var(--p-text)", fontSize: 12 } };
 const axis = { stroke: "var(--p-faint)", fontSize: 11, tickLine: false, axisLine: false };
-const ALL_SERVICES = ["OCR", "MRZ", "FACE_MATCH", "LIVENESS", "NFC"];
+const ALL_SERVICES = ["OCR", "MRZ", "FACE_MATCH", "LIVENESS", "NFC", "FACE_RECOGNITION"];
 
 function QuotaMeter({ title, icon, meter }: { title: string; icon: ReactNode; meter: Meter }) {
   const ratio = meter.ratio ?? 0;

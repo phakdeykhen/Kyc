@@ -12,7 +12,7 @@ from kyc.documents.iso3166 import ALPHA3_TO_ALPHA2
 
 BUSINESS_TYPES = ("BANK", "FINTECH", "PAYMENT_PROVIDER", "MICROFINANCE", "INSURANCE", "TELECOM", "ECOMMERCE",
                   "GOVERNMENT", "HR_PAYROLL", "EDUCATION", "SOFTWARE_DEVELOPER", "OTHER")
-VERIFICATION_SERVICES = ("OCR", "MRZ", "NFC", "FACE_MATCH", "LIVENESS")
+VERIFICATION_SERVICES = ("OCR", "MRZ", "NFC", "FACE_MATCH", "LIVENESS", "FACE_RECOGNITION")
 Environment = Literal["SANDBOX", "PRODUCTION"]
 
 
@@ -138,4 +138,4 @@ class QuotaUpdate(BaseModel):
     monthly_quota: int = Field(ge=0, le=100_000_000)
     daily_limit: int = Field(ge=0, le=10_000_000)
     requests_per_minute: int = Field(ge=1, le=100_000)
-    allowed_services: list[Literal[VERIFICATION_SERVICES]] = Field(max_length=5)  # type: ignore[valid-type]
+    allowed_services: list[Literal[VERIFICATION_SERVICES]] = Field(max_length=6)  # type: ignore[valid-type]

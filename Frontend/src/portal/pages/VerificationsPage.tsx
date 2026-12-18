@@ -7,6 +7,7 @@ import { useAsync } from "../useAsync";
 import { Alert, CopyButton, Empty, EnvBadge, ErrorAlert, Field, Loading, Modal, PageHead, Pagination, StatTile, StatusBadge } from "../components/ui";
 import { dateTime, humanize, number } from "../format";
 import { documentLabel } from "@/lib/catalog";
+import { FaceRecognitionHistory } from "./FaceRecognitionPage";
 
 interface Verification {
   id: string; reference_id: string; application_id: string | null; application_name: string | null; environment: string; country: string;
@@ -256,7 +257,7 @@ function ReportIssue({ id, environment, onDone, onClose }: { id: string; environ
 }
 
 /** Verification sessions of the selected environment: search, filter, full results per check, and actions. */
-export default function VerificationsPage() {
+function KycVerifications() {
   const { environment, can } = usePortal();
   const empty = { search: "", status: "", decision: "", application_id: "", document_type: "", from: "", to: "" };
   const [filters, setFilters] = useState(empty);
@@ -427,6 +428,27 @@ export default function VerificationsPage() {
       {reporting && item && (
         <ReportIssue id={item.id} environment={environment} onClose={() => setReporting(false)}
           onDone={() => { setReporting(false); setNotice("Issue sent to KYC support. You can follow it in the Support tab."); setTab("Support"); detail.reload(); }} />
+      )}
+    </>
+  );
+}
+
+/** KYC verifications, plus face recognition requests as a second kind of verification history. */
+export default function VerificationsPage() {
+  const { environment, can } = usePortal();
+  const [kind, setKind] = useState<"kyc" | "face">("kyc");
+  if (!can("face_recognition:run")) return <KycVerifications />;
+  return (
+    <>
+      <div className="p-tabs" role="tablist" style={{ marginBottom: 12 }}>
+        <button role="tab" aria-selected={kind === "kyc"} className={kind === "kyc" ? "active" : ""} onClick={() => setKind("kyc")}>KYC verifications</button>
+        <button role="tab" aria-selected={kind === "face"} className={kind === "face" ? "active" : ""} onClick={() => setKind("face")}>Face recognition</button>
+      </div>
+      {kind === "kyc" ? <KycVerifications /> : (
+        <>
+          <PageHead title="Face recognition history" description={<>Recognition requests in the <EnvBadge environment={environment} /> environment.</>} />
+          <FaceRecognitionHistory environment={environment} />
+        </>
       )}
     </>
   );
