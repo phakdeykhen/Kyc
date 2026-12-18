@@ -202,10 +202,10 @@ class AssessorTests(unittest.TestCase):
 
     def test_up_and_down_complete_with_small_rotations_from_the_shared_neutral(self):
         steps = ("LOOK_STRAIGHT", "TURN_LEFT", "LOOK_UP", "LOOK_DOWN")
-        neutral = [project(HEAD @ rotation(0, pitch)) for pitch in (-2, 2)]
+        neutral = [project(HEAD @ rotation(0, pitch)) for pitch in (-1.5, 1.5)]
         baseline = median_pose([pose(landmarks) for landmarks in neutral])
-        movements = [real_head("TURN_LEFT"), project(HEAD @ rotation(0, -12)),
-                     project(HEAD @ rotation(0, 12))]
+        movements = [real_head("TURN_LEFT"), project(HEAD @ rotation(0, -8.5)),
+                     project(HEAD @ rotation(0, 8.5))]
         frames = image_frames(self.engine, [(0, landmarks) for landmarks in neutral]
                              + [(index, landmarks) for index, landmarks in enumerate(movements, 1) for _ in range(2)])
         outcome = assess(frames, steps, self.engine, unit(0), self.match)
@@ -218,7 +218,7 @@ class AssessorTests(unittest.TestCase):
 
     def test_advisory_hysteresis_never_reduces_the_final_movement_requirement(self):
         steps = ("LOOK_STRAIGHT", "TURN_LEFT", "LOOK_UP", "LOOK_DOWN")
-        partial_down = project(HEAD @ rotation(0, 10))
+        partial_down = project(HEAD @ rotation(0, 6.5))
         baseline = pose(real_head("LOOK_STRAIGHT"))
         self.assertEqual(guide(baseline, pose(partial_down), "LOOK_DOWN", holding=True).state, "HOLDING")
         frames = image_frames(self.engine, [(0, real_head("LOOK_STRAIGHT")) for _ in range(2)]
@@ -418,10 +418,11 @@ class GuidanceTests(unittest.TestCase):
         self.assertEqual(guide(self.baseline, pose(real_head("TURN_LEFT")), "LOOK_STRAIGHT").state, "NOT_CENTERED")
 
     def test_display_hysteresis_has_separate_entry_and_exit_boundaries(self):
-        sample = replace(self.baseline, b=self.baseline.b + 0.07)
+        # Up/down use the vertical threshold (0.055): hold from 80% of it, keep going below.
+        sample = replace(self.baseline, b=self.baseline.b + 0.05)
         self.assertEqual(guide(self.baseline, sample, "LOOK_DOWN").state, "KEEP_GOING")
         self.assertEqual(guide(self.baseline, sample, "LOOK_DOWN", holding=True).state, "HOLDING")
-        below_exit = replace(self.baseline, b=self.baseline.b + 0.06)
+        below_exit = replace(self.baseline, b=self.baseline.b + 0.04)
         self.assertEqual(guide(self.baseline, below_exit, "LOOK_DOWN", holding=True).state, "KEEP_GOING")
         centered_exit = replace(self.baseline, b=self.baseline.b + 0.045)
         self.assertEqual(guide(self.baseline, centered_exit, "LOOK_STRAIGHT").state, "NOT_CENTERED")
@@ -688,13 +689,15 @@ class LivenessAPITests(BiometricAPICase):
         session_id, engine = await self.at_liveness()
         _, issued, _ = await self.down_challenge(session_id)
         self.assertEqual(issued["frames"]["stable_frames_per_step"], 2)
-        neutral = [engine.frame(project(HEAD @ rotation(0, pitch))) for pitch in (-2, 2)]
-        down = engine.frame(project(HEAD @ rotation(0, 12)))
+        # Looking down must reach 0.055 (≈7.4° in this head model): 8.5° from the median neutral passes,
+        # 7° from the last neutral frame alone does not.
+        neutral = [engine.frame(project(HEAD @ rotation(0, pitch))) for pitch in (-1.5, 1.5)]
+        down = engine.frame(project(HEAD @ rotation(0, 8.5)))
         code, body, _ = await self.guide(session_id, issued, 1, down, neutral[-1])
         self.assertEqual((code, body["state"]), (200, "KEEP_GOING"))
         code, body, _ = await self.guide(session_id, issued, 1, down, neutral[0], baseline_extra=[neutral[1]])
         self.assertEqual((code, body["state"]), (200, "DONE"), body)
-        frames = [(0, data) for data in neutral] + [(1, down), (1, engine.frame(project(HEAD @ rotation(0, 12))))]
+        frames = [(0, data) for data in neutral] + [(1, down), (1, engine.frame(project(HEAD @ rotation(0, 8.5))))]
         frames += [(index, engine.frame(real_head(step["step"]))) for index, step in enumerate(issued["steps"][2:], 2)
                    for _ in range(2)]
         code, body, _ = await self.submit(session_id, issued, frames)
@@ -716,7 +719,7 @@ class LivenessAPITests(BiometricAPICase):
         session_id, engine = await self.at_liveness()
         _, issued, _ = await self.down_challenge(session_id)
         baseline = engine.frame(real_head("LOOK_STRAIGHT"))
-        partial = engine.frame(project(HEAD @ rotation(0, 10)))
+        partial = engine.frame(project(HEAD @ rotation(0, 6.5)))
         code, body, _ = await self.guide(session_id, issued, 1, partial, baseline, holding=True)
         self.assertEqual((code, body["state"]), (200, "HOLDING"), body)
         self.assertLess(body["progress"], 1)
