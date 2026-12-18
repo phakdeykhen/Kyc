@@ -824,5 +824,32 @@ class VerificationReviewTask(SessionArtifact, Base):
     )
 
 
+class PartnerAcceptanceDecision(SessionArtifact, Base):
+    """A partner's customer acceptance decision (append-only; the newest row is the current status).
+
+    Separate from identity verification: these rows never touch the session status, the OPS review
+    or the risk assessment. The note is the partner's own, encrypted, and cleared on erasure.
+    """
+
+    __tablename__ = "partner_acceptance_decisions"
+    partner_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    environment: Mapped[str] = mapped_column(sa.String(16))
+    status: Mapped[str] = mapped_column(sa.String(16))
+    reason_code: Mapped[str] = mapped_column(sa.String(80))
+    note_ciphertext: Mapped[bytes | None] = mapped_column(sa.LargeBinary)
+    key_version: Mapped[str | None] = mapped_column(sa.String(256))
+    decided_by: Mapped[str] = mapped_column(sa.String(128))
+    identity_status: Mapped[str] = mapped_column(sa.String(32))   # the identity status the partner saw
+    session_version: Mapped[int] = mapped_column(sa.Integer)
+    __table_args__ = artifact_constraints(
+        __tablename__,
+        sa.CheckConstraint("status IN ('APPROVED', 'REJECTED', 'ON_HOLD')", name="acceptance_status"),
+        sa.CheckConstraint("environment IN ('SANDBOX', 'PRODUCTION')", name="acceptance_environment"),
+        sa.CheckConstraint("length(reason_code) > 0", name="acceptance_reason_required"),
+        sa.CheckConstraint("(note_ciphertext IS NULL) = (key_version IS NULL)", name="acceptance_note_key_pair"),
+        sa.Index("ix_partner_acceptance_decisions_session", "organization_id", "session_id", "created_at"),
+    )
+
+
 # Partner developer portal tables (registered on the same metadata).
 from kyc.db import partner_models  # noqa: E402,F401

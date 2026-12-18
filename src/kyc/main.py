@@ -59,6 +59,7 @@ from kyc.partners.face_recognition_routes import (admin_router as face_recogniti
                                                   api_router as face_recognition_api_router,
                                                   portal_router as face_recognition_portal_router)
 from kyc.partners.admin_console import router as admin_console_router
+from kyc.partners.identity_review import router as identity_review_router
 from kyc.partners.admin_operations import partner_router as announcements_router, router as admin_operations_router
 from kyc.partners.ocr_resources import MAX_UPLOAD_BYTES as OCR_RESOURCE_MAX_BYTES, router as ocr_resources_router
 from kyc.partners.workspace_routes import applications_router as partner_applications_router, verifications_router as partner_verifications_router
@@ -446,6 +447,7 @@ def create_app(settings: Settings | None = None, database_engine: sa.Engine | No
     application.include_router(partner_applications_router)
     application.include_router(go_live_admin_router)
     application.include_router(admin_console_router)
+    application.include_router(identity_review_router)
     application.include_router(ocr_resources_router)  # before the console routes, so /ocr-resources/* is not shadowed
     application.include_router(admin_operations_router)
     application.include_router(announcements_router)

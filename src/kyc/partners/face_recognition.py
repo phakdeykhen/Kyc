@@ -653,6 +653,7 @@ def _decide(scores: list[tuple[UUID, float]], values: RecognitionSettings) -> tu
 def _sandbox_gallery(caller: Caller, probe) -> list[tuple[UUID, float]]:
     """Authorized sandbox enrollments only: enrolled, consented, unexpired, verified KYC, same model."""
     cipher = _cipher(caller)
+    sync_from_kyc(caller.db, caller.partner_id)
     rows = caller.db.scalars(sa.select(PartnerFaceIdentity).options(undefer(PartnerFaceIdentity.template_ciphertext))
                              .where(PartnerFaceIdentity.partner_id == caller.partner_id,
                                     PartnerFaceIdentity.enrollment_status == "ENROLLED",
@@ -780,7 +781,8 @@ def _identity(caller: Caller, row: PartnerFaceSession) -> dict | None:
         if mock is None or mock.enrollment_status in ("DELETION_REQUESTED", "DELETED"):
             return None
         return {"full_name_km": mock.full_name_km, "full_name_en": mock.full_name_en, "kyc_reference": mock.kyc_reference,
-                "kyc_status": mock.kyc_status, "name_variants": list(mock.name_variants or []), "synthetic": True}
+                "kyc_status": mock.kyc_status, "name_variants": list(mock.name_variants or []),
+                "synthetic": mock.kyc_session_id is None}
     return _production_identity(caller, row)
 
 
@@ -879,7 +881,8 @@ def identity_view(row: PartnerFaceIdentity) -> dict:
             "enrolled_at": aware(row.enrolled_at), "enrollment_expires_at": aware(row.enrollment_expires_at),
             "revoked_at": aware(row.revoked_at), "revocation_reason": row.revocation_reason,
             "deletion_requested_at": aware(row.deletion_requested_at), "deleted_at": aware(row.deleted_at),
-            "created_at": aware(row.created_at), "environment": "SANDBOX", "synthetic": True}
+            "created_at": aware(row.created_at), "environment": "SANDBOX", "synthetic": row.kyc_session_id is None,
+            "from_kyc": row.kyc_session_id is not None}
 
 
 class MockIdentityIn(BaseModel):
@@ -909,6 +912,7 @@ def _require_sandbox_enroll(portal) -> UUID:
 
 def list_identities(portal) -> list[dict]:
     portal.require("face_recognition:run")
+    sync_from_kyc(portal.db, portal.actor.partner_id)
     rows = portal.db.scalars(sa.select(PartnerFaceIdentity).where(PartnerFaceIdentity.partner_id == portal.actor.partner_id)
                              .order_by(PartnerFaceIdentity.kyc_reference).limit(MAX_SANDBOX_IDENTITIES)).all()
     return [identity_view(row) for row in rows]
@@ -939,6 +943,8 @@ def save_identity(portal, body: MockIdentityIn, identity_id: UUID | None = None)
         row = _mock(db, partner_id, identity_id, lock=True)
         if row.enrollment_status in ("DELETION_REQUESTED", "DELETED"):
             raise HTTPException(409, detail="This identity is being deleted and cannot be changed.")
+        if row.kyc_session_id is not None:
+            raise HTTPException(409, detail="This person came from a KYC verification; their details follow that KYC.")
     khmer = khmer_names.normalize_khmer(body.full_name_km)
     row.kyc_reference, row.full_name_km = body.kyc_reference, khmer
     row.full_name_en = (body.full_name_en or "").strip() or None
@@ -990,6 +996,8 @@ def enroll(portal, identity_id: UUID, frames: list[bytes], consent: bool, notice
     values, _ = load_settings(portal.db, partner_id)
     _gate(caller, values)
     row = _mock(portal.db, partner_id, identity_id, lock=True)
+    if row.kyc_session_id is not None:
+        raise HTTPException(409, detail="This person's face comes from their KYC selfie and needs no camera enrollment.")
     if row.kyc_status != "VERIFIED":
         raise HTTPException(409, detail="Only identities with a VERIFIED KYC profile can be enrolled.")
     if row.enrollment_status in ("DELETION_REQUESTED", "DELETED"):
@@ -1136,3 +1144,125 @@ def revoke_production(state, organization_id: UUID, enrollment_id: UUID) -> bool
             service.revoke(db, enrollment, "ADMIN_REVOCATION")
     return True
 
+
+
+# --- From the person's own KYC (they agree on the verification page) ---
+
+KYC_STATUS = {"VERIFIED": "VERIFIED", "REJECTED": "REJECTED"}  # anything else is still PENDING
+
+
+def _kyc_reference(session_id: UUID) -> str:
+    return "KYC-" + session_id.hex[:12].upper()
+
+
+def kyc_offer(organization: Organization | None, workflow: dict, linked: bool = False) -> dict:
+    """What the verification page may offer at the end. Sandbox partner environments only for now: production
+    recognition uses the separate face-identity service and is not open to partners yet."""
+    available = bool(workflow.get("offer_face_recognition")) and organization is not None \
+        and organization.partner_id is not None and organization.environment == "SANDBOX"
+    return {"available": available, "agreed": linked if available else False,
+            "notice_version": NOTICE_VERSION if available else None}
+
+
+def _kyc_names(db: Session, record, field_cipher) -> tuple[str | None, str | None]:
+    from kyc.db.models import DocumentField, IdentityDocument
+    if field_cipher is None:
+        return None, None
+    document = db.scalar(sa.select(IdentityDocument).where(IdentityDocument.organization_id == record.organization_id,
+                                                           IdentityDocument.session_id == record.id).limit(1))
+    if document is None:
+        return None, None
+    values = {}
+    for field in db.scalars(sa.select(DocumentField).where(DocumentField.organization_id == record.organization_id,
+                                                           DocumentField.document_id == document.id,
+                                                           DocumentField.field_name.in_(("full_name", "full_name_local")))):
+        if field.normalized_value_ciphertext is not None:
+            context = f"field/{record.organization_id}/{record.id}/{document.id}/{field.field_name}/normalized"
+            values[field.field_name] = field_cipher.open(field.normalized_value_ciphertext, field.key_version, context)
+    return values.get("full_name_local"), values.get("full_name")
+
+
+def linked_identity(db: Session, partner_id: UUID, session_id: UUID) -> PartnerFaceIdentity | None:
+    return db.scalar(sa.select(PartnerFaceIdentity).where(PartnerFaceIdentity.partner_id == partner_id,
+                                                          PartnerFaceIdentity.kyc_session_id == session_id))
+
+
+def agree_from_kyc(db: Session, request: Request, organization: Organization, record, agree: bool, notice_version: str) -> dict:
+    """The person agreed (or declined) on the verification page to be recognized by this partner from their own
+    KYC selfie. Nothing is created without a clear yes. The selfie template is copied, re-sealed for recognition;
+    no photo is kept. The person is only searchable while their KYC is VERIFIED."""
+    from kyc.db.models import AuditLog, BiometricTemplate
+    from kyc.services.biometrics import _template_context as kyc_template_context
+    state = request.app.state
+    partner_id = organization.partner_id
+    if not agree:
+        db.add(AuditLog(organization_id=organization.id, session_id=record.id, actor_id="END_USER",
+                        action="FACE_RECOGNITION_DECLINED", request_id=request.state.request_id,
+                        from_status=record.status.value, to_status=record.status.value, reason_codes=["FACE_RECOGNITION_DECLINED"],
+                        event_metadata={}))
+        return {"agreed": False}
+    if notice_version != NOTICE_VERSION:
+        raise HTTPException(422, detail="Agree to the current notice.")
+    if record.status.value not in ("VERIFIED", "MANUAL_REVIEW", "PROCESSING") or record.erased_at:
+        raise HTTPException(409, detail="Face recognition can be turned on after a completed verification only.")
+    template = db.scalar(sa.select(BiometricTemplate).where(
+        BiometricTemplate.organization_id == organization.id, BiometricTemplate.session_id == record.id,
+        BiometricTemplate.source == "LIVE_SELFIE", BiometricTemplate.delete_after > now())
+        .order_by(BiometricTemplate.created_at.desc()).limit(1))
+    cipher = state.biometric_cipher
+    if template is None or cipher is None:
+        raise HTTPException(409, detail="Your selfie is not ready yet. Try again in a moment.")
+    embedding = deserialize_embedding(cipher.open(template.template_ciphertext, template.key_version,
+                                                  kyc_template_context(record, template.id, "LIVE_SELFIE", template)))
+    khmer, english = _kyc_names(db, record, getattr(state, "field_cipher", None))
+    values, _ = load_settings(db, partner_id)
+    set_partner(db, partner_id)
+    row = linked_identity(db, partner_id, record.id)
+    if row is None:
+        row = PartnerFaceIdentity(partner_id=partner_id, environment="SANDBOX", kyc_reference=_kyc_reference(record.id),
+                                  kyc_session_id=record.id, organization_id=organization.id)
+        db.add(row)
+    elif row.enrollment_status in ("DELETION_REQUESTED", "DELETED"):
+        raise HTTPException(409, detail="Face recognition was removed for this verification.")
+    khmer = khmer_names.normalize_khmer(khmer) if khmer else None
+    row.full_name_km = khmer or english or "—"
+    row.full_name_en = english
+    row.name_variants = [name for name in khmer_names.variants(row.full_name_km, english, []) if name not in (row.full_name_km, english)] \
+        if khmer else []
+    row.kyc_status = KYC_STATUS.get(record.status.value, "PENDING")
+    db.flush()
+    stamp = now()
+    row.template_model = _model_id(embedding)
+    row.template_ciphertext, row.template_key_version = cipher.seal(serialize_embedding(embedding), _template_context(row))
+    row.enrollment_status, row.enrolled_at = "ENROLLED", stamp
+    row.enrollment_expires_at = stamp + timedelta(days=values.sandbox_enrollment_days)
+    row.consent_purpose, row.consent_notice_version = CONSENT_PURPOSE, NOTICE_VERSION
+    row.consent_granted_at, row.consent_withdrawn_at = stamp, None
+    row.revoked_at = row.revoked_by = row.revocation_reason = None
+    db.add(AuditLog(organization_id=organization.id, session_id=record.id, actor_id="END_USER",
+                    action="FACE_RECOGNITION_AGREED", request_id=request.state.request_id,
+                    from_status=record.status.value, to_status=record.status.value, reason_codes=["FACE_RECOGNITION_AGREED"],
+                    event_metadata={"notice_version": NOTICE_VERSION, "purpose": CONSENT_PURPOSE}))
+    audit(db, partner_id, "SYSTEM", "verification-page", "FACE_ENROLLMENT_CREATED", request=request, environment="SANDBOX",
+          target_type="face_mock_identity", target_id=row.id, source="KYC_SELFIE", purpose=CONSENT_PURPOSE,
+          notice_version=NOTICE_VERSION)
+    return {"agreed": True}
+
+
+def sync_from_kyc(db: Session, partner_id: UUID) -> None:
+    """Identities that came from a KYC follow that KYC: verified → searchable, still in review → pending,
+    rejected or erased → not searchable."""
+    from kyc.db.models import KYCSession
+    from kyc.db.session import set_tenant
+    rows = db.scalars(sa.select(PartnerFaceIdentity).where(PartnerFaceIdentity.partner_id == partner_id,
+                                                           PartnerFaceIdentity.kyc_session_id.is_not(None),
+                                                           PartnerFaceIdentity.organization_id.is_not(None),
+                                                           PartnerFaceIdentity.enrollment_status != "DELETED")).all()
+    for row in rows:
+        set_tenant(db, row.organization_id)
+        record = db.scalar(sa.select(KYCSession).where(KYCSession.organization_id == row.organization_id,
+                                                       KYCSession.id == row.kyc_session_id))
+        status = "REJECTED" if record is None or record.erased_at else KYC_STATUS.get(record.status.value, "PENDING")
+        if row.kyc_status != status:
+            row.kyc_status = status
+    set_partner(db, partner_id)

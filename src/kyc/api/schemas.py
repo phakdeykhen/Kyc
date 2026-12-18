@@ -190,6 +190,14 @@ class SessionResult(BaseModel):
     end_user_message: str | None = Field(default=None, description="Plain message safe to show the person; never accuses them of fraud.")
     end_user_message_code: str | None = None
     check_results: list[CheckResultItem] = Field(default_factory=list, description="Every check with PASS / FAIL / REVIEW / NOT_SUPPORTED / NOT_APPLICABLE / NOT_RUN / ERROR. NOT_RUN is never PASS.")
+    identity_verification_status: Literal["PENDING", "PROCESSING", "VERIFIED", "MANUAL_REVIEW", "RESUBMISSION_REQUIRED",
+                                          "REJECTED", "EXPIRED"] = Field(
+        default="PENDING", description="OPS identity verification. Only the engine and OPS reviewers change it.")
+    partner_acceptance_status: Literal["NOT_REVIEWED", "APPROVED", "REJECTED", "ON_HOLD"] = Field(
+        default="NOT_REVIEWED", description="The partner's own customer acceptance decision; independent of identity verification.")
+    verification_reference_id: str | None = Field(default=None, description="Stable OPS reference for this verification.")
+    verification_completed_at: datetime | None = None
+    review_reason: str | None = Field(default=None, description="OPS reviewer's reason code, if a reviewer decided. Never the note.")
 
 
 class ConsentRequest(BaseModel):

@@ -20,7 +20,7 @@ class Strict(BaseModel):
 
 
 # Hosted-page options of a workflow; they are not session settings and are not passed to SessionCreate.
-HOSTED_OPTIONS = ("also_accept", "capture_device")
+HOSTED_OPTIONS = ("also_accept", "capture_device", "offer_face_recognition")
 
 
 class Workflow(Strict):
@@ -31,6 +31,9 @@ class Workflow(Strict):
     also_accept: list[DocumentType] = Field(default_factory=list, max_length=6)
     # Where the hosted page may be used: any device, phones only (a computer shows a QR code), or computers only.
     capture_device: Literal["any", "phone", "desktop"] = "any"
+    # At the end, ask the person (optional, separate consent) whether this partner may recognize their face later,
+    # from the selfie they just took. Sandbox only for now.
+    offer_face_recognition: bool = False
 
     @field_validator("also_accept")
     @classmethod
@@ -106,7 +109,17 @@ class VerificationCreated(BaseModel):
     sandbox: bool
 
 
-class VerificationStatus(BaseModel):
+class SeparateStatuses(BaseModel):
+    """OPS identity verification and the partner's own customer acceptance, never combined."""
+    identity_verification_status: Literal["PENDING", "PROCESSING", "VERIFIED", "MANUAL_REVIEW", "RESUBMISSION_REQUIRED",
+                                          "REJECTED", "EXPIRED"]
+    partner_acceptance_status: Literal["NOT_REVIEWED", "APPROVED", "REJECTED", "ON_HOLD"]
+    verification_reference_id: str
+    verification_completed_at: datetime | None = None
+    review_reason: str | None = Field(default=None, description="OPS reviewer's reason code; never the reviewer's note.")
+
+
+class VerificationStatus(SeparateStatuses):
     session_id: UUID
     external_subject_id: str | None
     reference: str | None
@@ -117,7 +130,7 @@ class VerificationStatus(BaseModel):
     sandbox: bool
 
 
-class VerificationResult(BaseModel):
+class VerificationResult(SeparateStatuses):
     session_id: UUID
     outcome: Outcome | None
     result_version: int

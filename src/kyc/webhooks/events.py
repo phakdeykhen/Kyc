@@ -13,7 +13,10 @@ EVENT_TYPES = {
     "kyc.verified": "The session was verified (automatically or by a reviewer).",
     "kyc.rejected": "The session was rejected (automatically or by a reviewer).",
     "kyc.expired": "The session expired before completion.",
+    "kyc.identity_verification.updated": "The OPS identity verification status changed (PENDING, PROCESSING, VERIFIED, "
+                                         "MANUAL_REVIEW, RESUBMISSION_REQUIRED, REJECTED or EXPIRED).",
 }
+IDENTITY_EVENT = "kyc.identity_verification.updated"
 TEST_EVENT = "webhook.test"
 
 _BY_STATUS = {S.PROCESSING: "kyc.processing", S.SELFIE_REQUIRED: "kyc.selfie.required",

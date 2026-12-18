@@ -8,7 +8,7 @@ report download is recorded in the partner's audit log.
 
 from datetime import date, datetime, time, timedelta, timezone
 import math
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,19 +16,22 @@ import sqlalchemy as sa
 
 from kyc.api.dependencies import TenantContext
 from kyc.api.schemas import SessionCreate
-from kyc.db.models import (Application, BarcodeResult, DocumentCheck, DocumentField, DocumentImage, FaceComparison,
+from kyc.db.models import (Application, AuditLog, BarcodeResult, DocumentCheck, DocumentField, DocumentImage, FaceComparison,
                            FaceQualityCheck, FraudSignal, IdentityDocument, KYCSession, LivenessCheck, ManualReview,
-                           MRZResult, NFCResult, RiskAssessmentRecord, SelfieCapture, VerificationAttempt,
-                           VerificationBinding, WebhookDelivery)
+                           MRZResult, NFCResult, PartnerAcceptanceDecision, RiskAssessmentRecord, SelfieCapture,
+                           VerificationAttempt, VerificationBinding, WebhookDelivery)
 from kyc.db.partner_models import PartnerApiLog, PartnerAuditLog, PlatformNotification, SupportIssue
-from kyc.domain.enums import DocumentType, SessionStatus
-from kyc.domain.state_machine import TERMINAL_STATUSES
+from kyc.domain.enums import (DocumentType, IdentityVerificationStatus as IV, PartnerAcceptanceStatus as PA,
+                              SessionStatus)
+from kyc.domain.state_machine import Event, TERMINAL_STATUSES
 from kyc.partners.context import enter_environment, set_partner, set_platform
 from kyc.partners.pdf import build_verification_pdf
 from kyc.partners.service import audit, aware, environment_or_404
+from kyc.services import identity_status
 from kyc.services.results import build_result, collect_evidence, latest_decision, mask
 from kyc.services.sessions import create_session, issue_client_token
 from kyc.services.verdict import check_results, final_result, latest_assessment, review_summary, timeline
+from kyc.webhooks.outbox import record_transition
 
 STATUS_FILTERS = {"ACTIVE", "FINISHED", "CANCELLED", "TECHNICAL_ERROR", *(value.value for value in SessionStatus)}
 FINISHED = (SessionStatus.VERIFIED, SessionStatus.REJECTED, SessionStatus.EXPIRED)
@@ -40,6 +43,26 @@ class SupportIssueCreate(BaseModel):
     subject: str = Field(min_length=4, max_length=200)
     category: str = Field(default="VERIFICATION_DISPUTE", pattern=r"^(VERIFICATION_DISPUTE|TECHNICAL_ERROR|BILLING|GENERAL)$")
     description: str = Field(min_length=10, max_length=4000)
+
+
+# Customer acceptance (level two): the partner's own business decision, never the identity verification.
+ACCEPTANCE_REASONS = {
+    "APPROVED": ("BUSINESS_REQUIREMENTS_MET", "CUSTOMER_ACCEPTED"),
+    "REJECTED": ("BUSINESS_POLICY_NOT_MET", "RISK_APPETITE_EXCEEDED", "PRODUCT_NOT_AVAILABLE", "DUPLICATE_CUSTOMER",
+                 "IDENTITY_NOT_VERIFIED", "OTHER"),
+    "ON_HOLD": ("ADDITIONAL_INFORMATION_REQUESTED", "INTERNAL_REVIEW_PENDING", "OTHER"),
+}
+
+
+class AcceptanceDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    status: str = Field(pattern=r"^(APPROVED|REJECTED|ON_HOLD)$",
+                        description="ON_HOLD with ADDITIONAL_INFORMATION_REQUESTED asks the customer for more information.")
+    reason_code: str = Field(min_length=3, max_length=80, pattern=r"^[A-Z_]+$")
+    note: str | None = Field(default=None, min_length=2, max_length=1000,
+                             description="Your own note; encrypted and shown only to your team.")
+    expected_version: int | None = Field(default=None, ge=1,
+                                         description="The verification version you looked at; refused if it changed.")
 
 
 def _reasons(record: KYCSession, decision, technical_error: bool = False) -> list[str]:
@@ -114,6 +137,9 @@ def _row(db, record: KYCSession, environment: str, binding: VerificationBinding 
         "updated_at": aware(record.updated_at),
         "completed_at": aware(completed_at),
         "erased": record.erased_at is not None,
+        "version": record.version,
+        # Separate statuses: OPS identity verification and this partner's customer acceptance.
+        **identity_status.fields(db, record),
     }
 
 
@@ -123,8 +149,13 @@ def _day(value: date, end: bool) -> datetime:
 
 def list_verifications(portal, environment: str, search: str | None, status: str | None, document_type: str | None,
                        date_from: date | None, date_to: date | None, page: int, page_size: int,
-                       application_id: UUID | None = None, decision: str | None = None) -> dict:
+                       application_id: UUID | None = None, decision: str | None = None,
+                       identity: str | None = None, acceptance: str | None = None) -> dict:
     portal.require("verifications:read")
+    if identity and identity not in {value.value for value in IV}:
+        raise HTTPException(422, detail="identity_verification_status: unknown status.")
+    if acceptance and acceptance not in {value.value for value in PA} | {"PENDING"}:
+        raise HTTPException(422, detail="partner_acceptance_status: unknown status.")
     if status and status not in STATUS_FILTERS:
         raise HTTPException(422, detail="status: unknown verification status.")
     if document_type and document_type not in {value.value for value in DocumentType}:
@@ -171,6 +202,14 @@ def list_verifications(portal, environment: str, search: str | None, status: str
         query = query.where(KYCSession.status.not_in(DECIDED_STATUSES))
     if document_type:
         query = query.where(KYCSession.expected_document_type == document_type)
+    if identity:
+        query = query.where(identity_status.identity_filter(IV(identity)))
+    if acceptance == "PENDING":
+        # Pending customer acceptance: identity verified, and no business decision yet (or on hold).
+        latest = identity_status.latest_acceptance_sql()
+        query = query.where(KYCSession.status == SessionStatus.VERIFIED, sa.or_(latest.is_(None), latest == PA.ON_HOLD.value))
+    elif acceptance:
+        query = query.where(identity_status.acceptance_filter(PA(acceptance)))
     if date_from:
         query = query.where(KYCSession.created_at >= _day(date_from, False))
     if date_to:
@@ -190,6 +229,16 @@ def list_verifications(portal, environment: str, search: str | None, status: str
                "verified": counts.get(SessionStatus.VERIFIED, 0), "rejected": counts.get(SessionStatus.REJECTED, 0),
                "manual_review": counts.get(SessionStatus.MANUAL_REVIEW, 0), "expired": counts.get(SessionStatus.EXPIRED, 0)}
     summary["in_progress"] = summary["total"] - sum(summary[key] for key in ("verified", "rejected", "manual_review", "expired"))
+    latest = identity_status.latest_acceptance_sql()
+    accepted = dict(db.execute(sa.select(sa.func.coalesce(latest, PA.NOT_REVIEWED.value).label("acceptance"), sa.func.count())
+                               .select_from(KYCSession).where(KYCSession.organization_id == env.organization_id)
+                               .group_by("acceptance")).all())
+    summary["acceptance"] = {value.value: accepted.get(value.value, 0) for value in PA}
+    summary["pending_acceptance"] = db.scalar(sa.select(sa.func.count()).select_from(KYCSession).where(
+        KYCSession.organization_id == env.organization_id, KYCSession.status == SessionStatus.VERIFIED,
+        sa.or_(latest.is_(None), latest == PA.ON_HOLD.value))) or 0
+    summary["resubmission_required"] = db.scalar(sa.select(sa.func.count()).select_from(KYCSession).where(
+        KYCSession.organization_id == env.organization_id, identity_status.identity_filter(IV.RESUBMISSION_REQUIRED))) or 0
     return {"environment": environment, "total": total, "page": page, "page_size": page_size,
             "pages": max(math.ceil(total / page_size), 1), "summary": summary,
             "applications": [{"id": str(app.id), "name": app.name} for app in apps.values()],
@@ -424,6 +473,8 @@ def detail(portal, environment: str, session_id: UUID) -> dict:
             "webhook_deliveries": deliveries,
         },
         "support_issues": issues,
+        "acceptance": _acceptance_view(portal, record),
+        "customer_history": _customer_history(db, record, environment),
     }
 
 
@@ -463,7 +514,11 @@ def cancel_verification(portal, environment: str, session_id: UUID) -> dict:
     record = _record(portal, environment, session_id, lock=True)
     if record.status in TERMINAL_STATUSES:
         raise HTTPException(409, detail="This verification has already finished.")
+    if record.status == SessionStatus.MANUAL_REVIEW:
+        # Identity verification is OPS's decision: a partner cannot end a case while OPS reviews it.
+        raise HTTPException(409, detail="This verification is in OPS manual review and cannot be cancelled.")
     now = datetime.now(timezone.utc)
+    previous = record.status
     record.cancelled_at = now
     record.completed_at = now
     record.status = SessionStatus.EXPIRED
@@ -483,6 +538,7 @@ def cancel_verification(portal, environment: str, session_id: UUID) -> dict:
         current.notes = "Cancelled by partner portal user"
     audit(portal.db, portal.actor.partner_id, "PARTNER_USER", portal.actor.actor_id, "VERIFICATION_CANCELLED",
           request=portal.request, environment=environment, target_type="verification", target_id=record.id)
+    record_transition(portal.db, record, Event.EXPIRE, previous)  # identity status → EXPIRED: notify webhooks
     return _row(portal.db, record, environment)
 
 
@@ -559,3 +615,104 @@ def submit_issue(portal, environment: str, session_id: UUID, body: SupportIssueC
     db.flush()
     return {"id": str(issue.id), "subject": issue.subject, "category": issue.category,
             "status": issue.status, "created_at": aware(issue.created_at)}
+
+
+# --- Customer acceptance (level two) ---------------------------------------------------------
+
+def _note_context(record: KYCSession, decision_id: UUID) -> str:
+    return f"acceptance/{record.organization_id}/{record.id}/{decision_id}/note"
+
+
+def _acceptance_rows(db, record: KYCSession) -> list[PartnerAcceptanceDecision]:
+    return list(db.scalars(sa.select(PartnerAcceptanceDecision).where(
+        PartnerAcceptanceDecision.organization_id == record.organization_id,
+        PartnerAcceptanceDecision.session_id == record.id)
+        .order_by(PartnerAcceptanceDecision.created_at.desc(), PartnerAcceptanceDecision.id.desc())))
+
+
+def _allowed_statuses(status: IV, erased: bool) -> list[str]:
+    """APPROVED needs a verified identity; REJECTED and ON_HOLD need a completed identity verification."""
+    if erased or status not in identity_status.COMPLETED:
+        return []
+    return ["APPROVED", "REJECTED", "ON_HOLD"] if status == IV.VERIFIED else ["REJECTED", "ON_HOLD"]
+
+
+def _acceptance_view(portal, record: KYCSession) -> dict:
+    db, cipher = portal.db, portal.request.app.state.field_cipher
+    status = identity_status.identity_status(db, record)
+    names = _team_names(portal)
+    history = []
+    for row in _acceptance_rows(db, record):
+        note = None
+        if row.note_ciphertext is not None and cipher is not None and record.erased_at is None:
+            note = cipher.open(row.note_ciphertext, row.key_version, _note_context(record, row.id))
+        history.append({"id": row.id, "status": row.status, "reason_code": row.reason_code, "note": note,
+                        "decided_by": names.get(row.decided_by, "former team member"),
+                        "identity_verification_status": row.identity_status, "decided_at": aware(row.created_at)})
+    allowed = _allowed_statuses(status, record.erased_at is not None)
+    return {"status": history[0]["status"] if history else PA.NOT_REVIEWED.value,
+            "identity_verification_status": status.value,
+            "can_decide": "customers:accept" in portal.actor.permissions and bool(allowed),
+            "allowed_statuses": allowed,
+            "reason_codes": {key: list(ACCEPTANCE_REASONS[key]) for key in allowed},
+            "history": history}
+
+
+def _team_names(portal) -> dict[str, str]:
+    from kyc.db.partner_models import PartnerUser
+    return {f"partner_user:{row.id}": row.full_name for row in portal.db.scalars(
+        sa.select(PartnerUser).where(PartnerUser.partner_id == portal.actor.partner_id))}
+
+
+def _customer_history(db, record: KYCSession, environment: str) -> list[dict]:
+    """Every verification of the same customer reference in this environment, newest first."""
+    rows = db.scalars(sa.select(KYCSession).where(KYCSession.organization_id == record.organization_id,
+                                                  KYCSession.user_id == record.user_id)
+                      .order_by(KYCSession.created_at.desc(), KYCSession.id.desc()).limit(25)).all()
+    return [{"id": row.id, "current": row.id == record.id, "status": row.status, "created_at": aware(row.created_at),
+             **identity_status.fields(db, row)} for row in rows]
+
+
+def acceptance(portal, environment: str, session_id: UUID) -> dict:
+    portal.require("verifications:read")
+    record = _record(portal, environment, session_id)
+    return {"verification_reference_id": str(record.id), **_acceptance_view(portal, record)}
+
+
+def decide_acceptance(portal, environment: str, session_id: UUID, body: AcceptanceDecision) -> dict:
+    """Record this partner's customer acceptance decision. The identity verification is never changed."""
+    portal.require("customers:accept")
+    if body.reason_code not in ACCEPTANCE_REASONS[body.status]:
+        raise HTTPException(422, detail=f"reason_code: use one of {', '.join(ACCEPTANCE_REASONS[body.status])}.")
+    cipher = portal.request.app.state.field_cipher
+    if body.note and cipher is None:
+        raise HTTPException(503, detail="Notes cannot be stored securely right now; decide without a note.")
+    db = portal.db
+    record = _record(portal, environment, session_id, lock=True)
+    if body.expected_version is not None and body.expected_version != record.version:
+        raise HTTPException(409, detail="The verification changed since you opened it. Reload and decide again.")
+    status = identity_status.identity_status(db, record)
+    if body.status not in _allowed_statuses(status, record.erased_at is not None):
+        detail = ("Only a customer whose identity OPS has verified can be approved." if body.status == "APPROVED"
+                  else "Decide after the identity verification is complete.")
+        raise HTTPException(409, detail=f"{detail} Identity verification is {status.value}.")
+    previous = identity_status.acceptance_status(db, record)
+    row = PartnerAcceptanceDecision(id=uuid4(), organization_id=record.organization_id, session_id=record.id,
+                                    partner_id=portal.actor.partner_id, environment=environment, status=body.status,
+                                    reason_code=body.reason_code, decided_by=portal.actor.actor_id,
+                                    identity_status=status.value, session_version=record.version)
+    if body.note:
+        row.note_ciphertext, row.key_version = cipher.seal(body.note, _note_context(record, row.id))
+    db.add(row)
+    # The session row is untouched: same status, same version. Both audit trails record the decision.
+    db.add(AuditLog(organization_id=record.organization_id, session_id=record.id, actor_id=portal.actor.actor_id,
+                    action="PARTNER_ACCEPTANCE_DECIDED", request_id=portal.request_id, from_status=record.status.value,
+                    to_status=record.status.value, reason_codes=[body.reason_code],
+                    event_metadata={"version": record.version, "acceptance": body.status,
+                                    "previous_acceptance": previous.value, "identity_verification_status": status.value}))
+    audit(db, portal.actor.partner_id, "PARTNER_USER", portal.actor.actor_id, "CUSTOMER_ACCEPTANCE_DECIDED",
+          request=portal.request, environment=environment, target_type="verification", target_id=record.id,
+          acceptance=body.status, previous_acceptance=previous.value, reason_code=body.reason_code,
+          identity_verification_status=status.value)
+    db.flush()
+    return {"verification_reference_id": str(record.id), **_acceptance_view(portal, record)}

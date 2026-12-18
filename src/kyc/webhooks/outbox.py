@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from kyc.db.models import KYCSession, ManualReview, RiskAssessmentRecord, WebhookDelivery, WebhookEndpoint
 from kyc.domain.enums import SessionStatus
-from kyc.webhooks.events import events_for
+from kyc.webhooks.events import IDENTITY_EVENT, events_for
 
 PENDING_KEY = "kyc_webhook_events"
 NOTIFY_KEY = "kyc_webhook_notify"
@@ -41,7 +41,16 @@ class PendingEvent:
 
 
 def record_transition(db: Session, record: KYCSession, event, previous: SessionStatus) -> None:
-    for event_type in events_for(event, previous, record.status):
+    from kyc.services.identity_status import derive
+    event_types = list(events_for(event, previous, record.status))
+    if previous != record.status:
+        # The latest OPS review is the same before and after this transition, except for the decision
+        # itself, which leaves MANUAL_REVIEW (whose identity status does not depend on the review).
+        review = _latest(db, ManualReview, record)
+        action = review.action if review else None
+        if derive(previous, action) != derive(record.status, action):
+            event_types.append(IDENTITY_EVENT)
+    for event_type in event_types:
         db.info.setdefault(PENDING_KEY, []).append(
             PendingEvent(record.organization_id, record.id, event_type, previous, record.status, record.version))
 
@@ -61,10 +70,17 @@ def _latest(db: Session, model, record: KYCSession):
 
 
 def _payload(db: Session, item: PendingEvent) -> dict:
+    from kyc.services import identity_status
     record = db.get(KYCSession, item.session_id)
     data = {"session_id": str(item.session_id), "user_id": record.user_id, "status": item.status.value,
             "previous_status": item.previous_status.value, "session_version": item.session_version,
-            "verification_level": record.verification_level.value}
+            "verification_level": record.verification_level.value,
+            # Separate statuses (two-level review). Reason codes only; OPS reviewer notes never leave the platform.
+            **identity_status.fields(db, record)}
+    if item.event_type == IDENTITY_EVENT:
+        review = _latest(db, ManualReview, record)
+        data["previous_identity_verification_status"] = identity_status.derive(
+            item.previous_status, review.action if review else None).value
     if item.status in DECIDED:
         assessment = _latest(db, RiskAssessmentRecord, record)
         review = _latest(db, ManualReview, record)
@@ -73,6 +89,12 @@ def _payload(db: Session, item: PendingEvent) -> dict:
             "policy_version": assessment.policy_version}
         data["review"] = None if review is None else {"action": review.action.value, "reason_code": review.reason_code}
     return envelope(item.event_id, item.event_type, item.organization_id, item.occurred_at, data)
+
+
+def _application_id(db: Session, record: KYCSession) -> UUID | None:
+    from kyc.db.models import VerificationBinding
+    return db.scalar(sa.select(VerificationBinding.application_id).where(
+        VerificationBinding.organization_id == record.organization_id, VerificationBinding.session_id == record.id))
 
 
 def materialize(db: Session) -> set[UUID]:
@@ -89,8 +111,12 @@ def materialize(db: Session) -> set[UUID]:
         if item.organization_id not in endpoints_by_org:
             endpoints_by_org[item.organization_id] = list(db.scalars(sa.select(WebhookEndpoint).where(
                 WebhookEndpoint.organization_id == item.organization_id, WebhookEndpoint.active.is_(True))))
+        application_id = _application_id(db, record)
         subscribed = [endpoint for endpoint in endpoints_by_org[item.organization_id]
-                      if endpoint.application_id is None and (not endpoint.event_types or item.event_type in endpoint.event_types)]
+                      if (endpoint.application_id is None and (not endpoint.event_types or item.event_type in endpoint.event_types))
+                      # Application webhooks opt in to identity status changes of their own sessions explicitly.
+                      or (endpoint.application_id is not None and endpoint.application_id == application_id
+                          and item.event_type == IDENTITY_EVENT and IDENTITY_EVENT in (endpoint.event_types or []))]
         if not subscribed:
             continue
         payload = _payload(db, item)

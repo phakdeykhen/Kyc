@@ -64,7 +64,7 @@ class SchemaTests(unittest.TestCase):
             # Enterprise workflows (migration 0021)
             "verification_attempts", "verification_review_tasks",
             "usage_ledger", "invoice_items", "payments", "support_issues", "partner_notifications",
-            "kyc_ruleset_versions", "platform_setting_versions", "ocr_resources",
+            "kyc_ruleset_versions", "platform_setting_versions", "ocr_resources", "partner_acceptance_decisions",
         })
 
     def test_cross_tenant_artifact_link_fails_at_database_layer(self):
@@ -117,8 +117,8 @@ class SchemaTests(unittest.TestCase):
         config.attributes["database_url"] = "postgresql+psycopg2://unused@localhost/kyc_test"
         command.upgrade(config, "head", sql=True)
         sql = output.getvalue()
-        self.assertEqual(sql.count("CREATE POLICY tenant_isolation"), 44)
-        self.assertEqual(sql.count("FORCE ROW LEVEL SECURITY"), 44 + 37)  # 0023: ocr_resources (platform only)
+        self.assertEqual(sql.count("CREATE POLICY tenant_isolation"), 45)  # 0025: partner_acceptance_decisions
+        self.assertEqual(sql.count("FORCE ROW LEVEL SECURITY"), 45 + 37)  # 0023: ocr_resources (platform only)
         self.assertIn("TIMESTAMP WITH TIME ZONE", sql)
         self.assertIn("JSONB", sql)
         self.assertIn("UUID", sql)

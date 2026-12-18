@@ -116,7 +116,9 @@ def sessions(db: Session, reviewer: ReviewerContext, limit: int, offset: int, st
 
 
 # Case view -------------------------------------------------------------------------
-def case(db: Session, reviewer: ReviewerContext, session_id: UUID, field_cipher, request_id: UUID) -> dict:
+def case(db: Session, reviewer: ReviewerContext, session_id: UUID, field_cipher, request_id: UUID,
+         reviewer_names: dict[str, str] | None = None) -> dict:
+    """`reviewer_names` maps prefixed actor IDs (OPS Superadmins) to display names for the history."""
     reviewer.require("VIEW_CASE")
     record = _session(db, reviewer, session_id)
     identity = "VIEW_IDENTITY" in reviewer.permissions and field_cipher is not None and record.erased_at is None
@@ -170,7 +172,7 @@ def case(db: Session, reviewer: ReviewerContext, session_id: UUID, field_cipher,
         if identity and row.reason_ciphertext is not None:
             note = field_cipher.open(row.reason_ciphertext, row.key_version, _note_context(record, row.id))
         history.append({"action": row.action, "reason_code": row.reason_code, "decided_at": aware(row.created_at),
-                        "reviewer": names.get(_uuid(row.reviewer_id), "former reviewer"), "note": note})
+                        "reviewer": _reviewer_name(row.reviewer_id, names, reviewer_names or {}), "note": note})
     signals = [{"signal": row.signal, "severity": row.severity, "category": row.category,
                 "detector": row.evidence_metadata.get("detector"), "fields": row.evidence_metadata.get("fields", []),
                 "sources": row.evidence_metadata.get("sources", []), "details": row.evidence_metadata.get("details", {})}
@@ -232,6 +234,14 @@ def case(db: Session, reviewer: ReviewerContext, session_id: UUID, field_cipher,
         "images": images,
         "history": history,
     }
+
+
+def _reviewer_name(value: str, names: dict, extra: dict[str, str]) -> str:
+    if value in extra:
+        return extra[value]
+    if value.startswith("platform_admin:"):
+        return "OPS Superadmin"
+    return names.get(_uuid(value), "former reviewer")
 
 
 def _uuid(value: str):
@@ -315,7 +325,7 @@ def decide(db: Session, reviewer: ReviewerContext, session_id: UUID, action: str
     assessment = _latest(db, RiskAssessmentRecord, record)
     seen_version, previous = record.version, record.status
     review = ManualReview(id=uuid4(), organization_id=record.organization_id, session_id=record.id,
-                          reviewer_id=str(reviewer.reviewer_id),
+                          reviewer_id=reviewer.record_id,
                           action=ReviewAction(action), reason_code=reason_code, reason_ciphertext=b"", key_version="",
                           session_version=seen_version, risk_assessment_id=assessment.id if assessment else None)
     review.reason_ciphertext, review.key_version = field_cipher.seal(note, _note_context(record, review.id))

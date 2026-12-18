@@ -13,6 +13,7 @@ interface Workflow {
   also_accept?: string[];
   /** Where the verification page may be used; a computer shows a QR code when it is "phone". */
   capture_device?: "any" | "phone" | "desktop";
+  offer_face_recognition?: boolean;
 }
 interface Application {
   id: string; name: string; environment: string; status: string; workflows: Record<string, Workflow>; return_urls: string[];
@@ -71,7 +72,7 @@ function ApplicationForm({ initial, environment, onSaved, onClose, id }: {
       return_urls: draft.return_urls.split(/\s+/).map((url) => url.trim()).filter(Boolean),
       workflows: Object.fromEntries(draft.workflows.map(({ key, ...rest }) => [key.trim(), {
         ...rest, also_accept: (rest.also_accept ?? []).filter((value) => value !== rest.expected_document_type),
-        capture_device: rest.capture_device ?? "any" }])),
+        capture_device: rest.capture_device ?? "any", offer_face_recognition: rest.offer_face_recognition ?? false }])),
     };
     try {
       if (id) await put(`/api/partner/applications/${id}?environment=${environment}`, body);
@@ -151,6 +152,11 @@ function ApplicationForm({ initial, environment, onSaved, onClose, id }: {
                   })}
                 </div>
               </fieldset>
+              <label className="p-small" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 400, gridColumn: "1 / -1" }}>
+                <input type="checkbox" checked={row.offer_face_recognition ?? false}
+                       onChange={(event) => setWorkflow(index, { offer_face_recognition: event.target.checked })} />
+                After KYC, ask the person if you may recognize their face next time (face check-in). Sandbox only for now.
+              </label>
               {draft.workflows.length > 1 && <button className="p-btn small" onClick={() => setDraft({ ...draft, workflows: draft.workflows.filter((_, at) => at !== index) })}>Remove</button>}
             </div>
           ))}
@@ -277,7 +283,7 @@ export default function ApplicationsPage() {
             <dt>Status</dt><dd><StatusBadge status={selected.status} /></dd>
             <dt>Callback URLs</dt><dd>{selected.return_urls.map((url) => <div key={url}><code>{url}</code></div>)}</dd>
             <dt>Workflows</dt><dd>{Object.entries(selected.workflows).map(([key, row]) => (
-              <div key={key}><code>{key}</code>: {[row.expected_document_type, ...(row.also_accept ?? [])].map(documentLabel).join(" or ")} ({row.country}), {LEVELS[row.verification_level] ?? humanize(row.verification_level)}, {DEVICES[row.capture_device ?? "any"]}</div>
+              <div key={key}><code>{key}</code>: {[row.expected_document_type, ...(row.also_accept ?? [])].map(documentLabel).join(" or ")} ({row.country}), {LEVELS[row.verification_level] ?? humanize(row.verification_level)}, {DEVICES[row.capture_device ?? "any"]}{row.offer_face_recognition ? ", offers face check-in" : ""}</div>
             ))}</dd>
             <dt>Limits</dt><dd>{number(selected.daily_session_quota)} sessions a day · {number(selected.rate_limit_per_minute)} requests a minute</dd>
           </dl>

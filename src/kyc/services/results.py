@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from kyc.api.schemas import FaceComparisonSummary, FraudSignalSummary, ResultDecision, ResultDocument, ResultReview, ResultIdentity, ResultMRZ, SessionResult
 from kyc.core.crypto import FieldCipher
+from kyc.services import identity_status
 from kyc.db.models import BiometricTemplate, DocumentCheck, DocumentField, FaceComparison, FaceQualityCheck, FraudSignal, IdentityDocument, KYCSession, LivenessCheck, ManualReview, MRZResult, NFCResult, RiskAssessmentRecord
 from kyc.domain.enums import CheckResult
 from kyc.services.captures import side_progress
@@ -177,7 +178,8 @@ def build_result(db: Session, record: KYCSession, cipher: FieldCipher | None, re
     outcome = final_result(db, record)
     common = dict(final_result=outcome["final_result"], outcome=outcome["decision"], retry_allowed=outcome["retry_allowed"],
                   end_user_message=outcome["end_user_message"], end_user_message_code=outcome["end_user_message_code"],
-                  check_results=check_results(checks, record.verification_level, latest_assessment(db, record)))
+                  check_results=check_results(checks, record.verification_level, latest_assessment(db, record)),
+                  **identity_status.fields(db, record))
     if summary is not None:
         summary = summary.model_copy(update={"score": None})  # raw similarity stays internal (reviewers only)
     erased_at = record.erased_at.replace(tzinfo=record.erased_at.tzinfo or timezone.utc) if record.erased_at else None

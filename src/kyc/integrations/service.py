@@ -13,6 +13,7 @@ from kyc.api.schemas import SessionCreate
 from kyc.integrations.schemas import HOSTED_OPTIONS
 from kyc.db.models import (Application, DocumentField, ExternalSubject, IntegrationUsage, KYCSession,
                           Organization, VerificationBinding, VerificationDecision, WebhookDelivery, WebhookEndpoint)
+from kyc.services import identity_status
 from kyc.services.results import collect_evidence
 from kyc.services.sessions import aware, create_session, get_session, issue_client_token
 from kyc.tenancy.keys import new_secret
@@ -196,7 +197,7 @@ def snapshot(db, record, outcome=None):
     db.add(result)
     db.flush()
     data = {"session_id": str(record.id), "application_id": str(app.id), "outcome": outcome,
-            "result_version": result.result_version, "sandbox": row.mode == "sandbox"}
+            "result_version": result.result_version, "sandbox": row.mode == "sandbox", **identity_status.fields(db, record)}
     payload = envelope(result.event_id, RESULT_EVENT, record.organization_id, utcnow(), data)
     endpoints = db.scalars(sa.select(WebhookEndpoint).where(WebhookEndpoint.organization_id == record.organization_id,
         WebhookEndpoint.application_id == app.id, WebhookEndpoint.active.is_(True)))
@@ -226,7 +227,7 @@ def read_result(db, tenant, row, record, cipher):
             checks = {key: value for key, value in result.checks.items() if key in app.check_fields}
     return {"session_id": record.id, "outcome": result.outcome if result else None,
             "result_version": result.result_version if result else 0, "sandbox": row.mode == "sandbox",
-            "identity": identity, "checks": checks}
+            "identity": identity, "checks": checks, **identity_status.fields(db, record)}
 
 
 def technical_failure(db, record):

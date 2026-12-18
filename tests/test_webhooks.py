@@ -119,9 +119,14 @@ class OutboxTests(WebhookCase):
         verified_only = await self.endpoint(event_types=["kyc.verified"])
         session_id = await self.in_review()
         rows = self.deliveries(endpoint_id=UUID(everything["id"]))
-        self.assertEqual([row.event_type for row in rows], ["kyc.review.required"])
+        self.assertEqual(sorted(row.event_type for row in rows), ["kyc.identity_verification.updated", "kyc.review.required"])
         self.assertEqual(self.deliveries(endpoint_id=UUID(verified_only["id"])), [])
-        payload = rows[0].payload
+        rows = {row.event_type: row for row in rows}
+        identity = rows["kyc.identity_verification.updated"].payload["data"]
+        self.assertEqual((identity["identity_verification_status"], identity["partner_acceptance_status"]),
+                         ("MANUAL_REVIEW", "NOT_REVIEWED"))
+        self.assertEqual(identity["verification_reference_id"], str(session_id))
+        payload = rows["kyc.review.required"].payload
         self.assertEqual(payload["data"]["session_id"], str(session_id))
         self.assertEqual(payload["data"]["status"], "MANUAL_REVIEW")
         with Session(self.engine) as db:
@@ -138,7 +143,14 @@ class OutboxTests(WebhookCase):
         self.assertEqual(verified[0].payload["data"]["review"],
                          {"action": "APPROVE", "reason_code": "DOCUMENT_CONFIRMED_GENUINE"})
 
-        self.assertEqual(self.dispatcher.deliver_due(self.org), 3)
+        identity = self.deliveries(event_type="kyc.identity_verification.updated")[-1].payload["data"]
+        self.assertEqual((identity["previous_identity_verification_status"], identity["identity_verification_status"]),
+                         ("MANUAL_REVIEW", "VERIFIED"))
+        self.assertEqual(identity["review_reason"], "DOCUMENT_CONFIRMED_GENUINE")
+        self.assertIsNotNone(identity["verification_completed_at"])
+        self.assertNotIn("note", json.dumps(identity))  # the reviewer's note never leaves the platform
+
+        self.assertEqual(self.dispatcher.deliver_due(self.org), 5)
         self.assertEqual({row.status for row in self.deliveries()}, {"DELIVERED"})
         secrets = {everything["id"]: everything["secret"], verified_only["id"]: verified_only["secret"]}
         for url, body, headers in self.sender.sent:
@@ -156,8 +168,8 @@ class OutboxTests(WebhookCase):
         session_id = self.processing(level="DOCUMENT_ONLY", signed_barcode=True)
         code, body, _ = await call(self.app, f"/v1/kyc/{session_id}/verify", "POST", {}, self.headers)
         self.assertEqual(body["status"], "VERIFIED", body)
-        self.assertEqual([row.event_type for row in self.deliveries()], ["kyc.verified"])
-        self.assertEqual(self.deliveries()[0].payload["data"]["decision"]["result"], "PASS")
+        self.assertEqual(sorted(row.event_type for row in self.deliveries()), ["kyc.identity_verification.updated", "kyc.verified"])
+        self.assertEqual(self.deliveries(event_type="kyc.verified")[0].payload["data"]["decision"]["result"], "PASS")
         payload = {"user_id": "u-expiring", "country": "KH", "expected_document_type": "KH_NATIONAL_ID"}
         expiring = (await call(self.app, "/v1/kyc/sessions", "POST", payload, self.headers))[1]["session_id"]
         with Session(self.engine) as db, db.begin():

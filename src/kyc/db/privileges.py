@@ -86,6 +86,7 @@ TABLE_PRIVILEGES: dict[str, frozenset[str]] = {name: frozenset(privileges.split(
     # Enterprise workflows (0021).
     "verification_attempts": "SELECT INSERT UPDATE",
     "verification_review_tasks": "SELECT INSERT UPDATE",
+    "partner_acceptance_decisions": "SELECT INSERT",  # append-only (0024); + column UPDATE below for erasure
     "usage_ledger": "SELECT INSERT UPDATE",
     "invoice_items": "SELECT INSERT",
     "payments": "SELECT INSERT UPDATE",
@@ -106,6 +107,7 @@ COLUMN_UPDATES: dict[str, tuple[str, ...]] = {
     "platform_notifications": ("read_at",),
     "partner_announcements": ("withdrawn_at",),
     "partner_notifications": ("read_at",),
+    "partner_acceptance_decisions": ("note_ciphertext", "key_version"),  # erasure clears the partner's note
 }
 
 # Records that must never be rewritten or removed by the API role.

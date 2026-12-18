@@ -20,6 +20,7 @@ PERMISSIONS = {
     "applications:manage": "Create and change applications, callback URLs, enabled workflows and credentials.",
     "verifications:read": "View verification sessions, their status, checks and failure reasons (identity data masked).",
     "verifications:report": "See identity data in verifications and download verification reports.",
+    "customers:accept": "Approve, reject or hold customer acceptance (never changes OPS identity verification).",
     "billing:read": "View plan, invoices and payment history.",
     "billing:manage": "Change the billing plan.",
     "team:read": "View team members.",

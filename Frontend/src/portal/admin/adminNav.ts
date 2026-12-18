@@ -7,6 +7,7 @@ import type { ConsolePage } from "./consolePages";
 
 /** Pages that exist today. The router maps each key to its component (router/config.tsx). */
 export type AdminPage = "overview" | "partners" | "registrations" | "golive" | "sessions" | "review" | "inbox"
+  | "identity-queue" | "identity-verified" | "identity-rejected" | "identity-resubmission" | "identity-history" | "identity-audit"
   | "face-recognition" | "face-enrollments" | "face-settings" | "face-logs" | "face-review" | "ocr-resources" | ConsolePage;
 
 export interface AdminNavItem {
@@ -46,7 +47,13 @@ export const ADMIN_NAV: AdminNavGroup[] = [
   ] },
   { id: "kyc", label: "KYC Management", icon: ScanFace, tone: "green", items: [
     { to: "/admin/kyc/sessions", label: "Verification sessions", page: "sessions" },
+    { to: "/admin/kyc/identity", label: "Identity verification queue", page: "identity-queue" },
     { to: "/admin/kyc/review", label: "Manual review queue", page: "review" },
+    { to: "/admin/kyc/verified", label: "Verified customer registry", page: "identity-verified" },
+    { to: "/admin/kyc/rejected", label: "Rejected applications", page: "identity-rejected" },
+    { to: "/admin/kyc/resubmissions", label: "Resubmission requests", page: "identity-resubmission" },
+    { to: "/admin/kyc/review-history", label: "Review history", page: "identity-history" },
+    { to: "/admin/kyc/review-audit", label: "Review audit log", page: "identity-audit" },
     { to: "/admin/kyc/documents", label: "Document results", page: "kyc-documents" },
     { to: "/admin/kyc/face-match", label: "Face matching", page: "kyc-face" },
     { to: "/admin/kyc/liveness", label: "Liveness", page: "kyc-liveness" },

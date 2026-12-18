@@ -51,6 +51,7 @@ interface MockIdentity {
   id: string; kyc_reference: string; full_name_km: string; full_name_en: string | null; name_variants: string[]; kyc_status: string;
   enrollment_status: string; has_template: boolean; consent: { granted_at: string | null; withdrawn_at: string | null; purpose: string | null; notice_version: string | null };
   enrolled_at: string | null; enrollment_expires_at: string | null; revoked_at: string | null; deletion_requested_at: string | null; created_at: string;
+  from_kyc?: boolean;
 }
 
 /** The camera states the page can be in, in the order a person meets them. */
@@ -670,16 +671,16 @@ function IdentitiesTab() {
               <thead><tr><th>KYC reference</th><th>Name</th><th>KYC status</th><th>Enrollment</th><th>Consent</th><th /></tr></thead>
               <tbody>{list.data.items.map((row) => (
                 <tr key={row.id}>
-                  <td><strong>{row.kyc_reference}</strong></td>
+                  <td><strong>{row.kyc_reference}</strong>{row.from_kyc && <div><span className="p-badge success">From KYC selfie</span></div>}</td>
                   <td><div lang="km">{row.full_name_km}</div><div className="p-small p-muted">{row.full_name_en}</div></td>
                   <td><StatusBadge status={row.kyc_status} /></td>
                   <td><StatusBadge status={row.enrollment_status} />{row.enrolled_at && <div className="p-small p-muted">{dateTime(row.enrolled_at)}</div>}</td>
                   <td className="p-small">{row.consent.withdrawn_at ? `Withdrawn ${dateTime(row.consent.withdrawn_at)}` : row.consent.granted_at ? `Given ${dateTime(row.consent.granted_at)}` : "—"}</td>
                   <td>{manage && !["DELETION_REQUESTED", "DELETED"].includes(row.enrollment_status) && (
                     <div className="p-row" style={{ justifyContent: "flex-end" }}>
-                      <button className="p-btn small" onClick={() => setEditing({ id: row.id, values: { kyc_reference: row.kyc_reference, full_name_km: row.full_name_km,
-                        full_name_en: row.full_name_en ?? "", name_variants: row.name_variants.join(", "), kyc_status: row.kyc_status, synthetic_data_confirmed: true } })}>Edit</button>
-                      {row.kyc_status === "VERIFIED" && <button className="p-btn small" onClick={() => setEnrolling(row)}><Camera size={13} />{row.has_template ? "Re-enroll" : "Enroll face"}</button>}
+                      {!row.from_kyc && <button className="p-btn small" onClick={() => setEditing({ id: row.id, values: { kyc_reference: row.kyc_reference, full_name_km: row.full_name_km,
+                        full_name_en: row.full_name_en ?? "", name_variants: row.name_variants.join(", "), kyc_status: row.kyc_status, synthetic_data_confirmed: true } })}>Edit</button>}
+                      {row.kyc_status === "VERIFIED" && !row.from_kyc && <button className="p-btn small" onClick={() => setEnrolling(row)}><Camera size={13} />{row.has_template ? "Re-enroll" : "Enroll face"}</button>}
                       {row.has_template && <button className="p-btn small" onClick={() => act(() => post(`${BASE}/identities/${row.id}/revoke`, { reason: "CONSENT_WITHDRAWN" }), "Enrollment revoked and template deleted.")}>Revoke</button>}
                       <button className="p-btn small danger" onClick={() => act(() => post(`${BASE}/identities/${row.id}/deletion-request`), "Deletion requested. The template was removed immediately.")}><Trash2 size={13} />Request deletion</button>
                     </div>

@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from kyc.api.dependencies import TenantContext
 from kyc.db.models import (AuditLog, BiometricTemplate, Consent, DocumentImage, FaceComparison, FaceQualityCheck,
                            IdentityDocument, KYCSession, LivenessChallenge, LivenessCheck, NFCChallenge, NFCResult,
-                           ManualReview, SelfieCapture, WebhookDelivery)
+                           ManualReview, PartnerAcceptanceDecision, SelfieCapture, WebhookDelivery)
 from kyc.domain.state_machine import Event, TERMINAL_STATUSES
 from kyc.services.sessions import apply_event, aware
 
@@ -108,6 +108,8 @@ def erase_session(db: Session, tenant: TenantContext, record: KYCSession, reques
     else:
         deleted["review_notes"] = db.execute(sa.update(ManualReview).filter_by(**scope).where(
             ManualReview.reason_ciphertext.is_not(None)).values(reason_ciphertext=None, key_version=None)).rowcount
+    deleted["acceptance_notes"] = db.execute(sa.update(PartnerAcceptanceDecision).filter_by(**scope).where(
+        PartnerAcceptanceDecision.note_ciphertext.is_not(None)).values(note_ciphertext=None, key_version=None)).rowcount
     db.add(AuditLog(organization_id=record.organization_id, session_id=record.id, actor_id=tenant.actor_id,
                     action="SESSION_DATA_ERASED", request_id=request_id, reason_codes=[reason],
                     from_status=record.status.value, to_status=record.status.value,

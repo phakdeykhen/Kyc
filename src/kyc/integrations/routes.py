@@ -13,10 +13,11 @@ from kyc.domain.enums import DocumentType
 from kyc.api.webhook_routes import EndpointCreate, EndpointWithSecret
 from kyc.db.models import (Organization, ApiKey, Application, ExternalSubject, IntegrationUsage, KYCSession, RegisteredDevice,
                           VerificationBinding, VerificationDecision, WebhookDelivery)
-from kyc.services import tenancy, webhooks
+from kyc.services import identity_status, tenancy, webhooks
 from kyc.services.erasure import erase_session, delete_objects
 from kyc.services.sessions import aware, get_session
 from kyc.tenancy.keys import new_secret
+from kyc.webhooks.events import IDENTITY_EVENT
 from . import service
 from .schemas import (ApplicationCreate, CredentialCreate, DeviceCreate, VerificationCreate, VerificationCreated,
                       VerificationResult, VerificationStatus, Outcome, Strict)
@@ -96,9 +97,12 @@ def credential(application_id: UUID, body: CredentialCreate, request: Request, t
 def webhook(application_id: UUID, body: EndpointCreate, request: Request, tenant: WebhookAdmin, db: Database):
     app = service.application(db, tenant, application_id)
     service.destination(body.url)
-    if set(body.event_types) - {service.RESULT_EVENT}:
-        raise HTTPException(422, detail="Application webhooks support verification.result.updated.")
-    row, secret = webhooks.create_endpoint(db, tenant, body.url, [service.RESULT_EVENT], body.description,
+    allowed = {service.RESULT_EVENT, IDENTITY_EVENT}
+    if set(body.event_types) - allowed:
+        raise HTTPException(422, detail="Application webhooks support verification.result.updated and "
+                                        "kyc.identity_verification.updated.")
+    events = sorted(set(body.event_types) | {service.RESULT_EVENT})  # the result event is always delivered
+    row, secret = webhooks.create_endpoint(db, tenant, body.url, events, body.description,
         request.app.state.webhook_cipher, False, request.state.request_id, application_id=app.id)
     return webhooks.endpoint_view(row) | {"secret": secret}
 
@@ -137,7 +141,8 @@ def status(session_id: UUID, request: Request, tenant: SessionReader, db: Databa
     external = db.get(ExternalSubject, row.subject_id)
     return {"session_id": session_id, "external_subject_id": None if external.erased_at or record.erased_at else external.external_id,
         "reference": row.reference, "workflow_id": row.workflow_id, "status": "TECHNICAL_ERROR" if row.technical_error else record.status.value,
-        "expires_at": aware(record.expires_at), "result_version": result["result_version"], "sandbox": row.mode == "sandbox"}
+        "expires_at": aware(record.expires_at), "result_version": result["result_version"], "sandbox": row.mode == "sandbox",
+        **identity_status.fields(db, record)}
 
 
 @router.get("/verification-sessions/{session_id}/result", response_model=VerificationResult)
@@ -171,14 +176,50 @@ def capture_context(session_id: UUID, request: Request, tenant: StatusReader, db
         branding = {"display_name": organization.name if organization else "Identity verification", "color": "#164e63"}
         locale, sandbox, return_url = "en", bool(organization and organization.environment == "SANDBOX"), None
     choices, device = _hosted_options(db, tenant, row, record)
+    offer = _face_offer(db, tenant, row, record)
     return {"session_id": str(session_id), "branding": branding, "locale": locale, "sandbox": sandbox, "return_url": return_url,
             "document_consent_policy_version": request.app.state.settings.document_consent_policy_version,
             "expected_document_type": record.expected_document_type.value,
             "required_sides": list(requirement_for(record.expected_document_type).sides),
             "document_choices": [{"document_type": choice, "required_sides": list(requirement_for(DocumentType(choice)).sides)}
                                  for choice in choices],
-            "capture_device": device,
+            "capture_device": device, "face_recognition_offer": offer,
             "verification_level": record.verification_level.value}
+
+
+def _face_offer(db, tenant, row, record) -> dict:
+    from kyc.partners import face_recognition as fr
+    if row is None:
+        return {"available": False, "agreed": False, "notice_version": None}
+    organization = db.get(Organization, tenant.organization_id)
+    workflow = service.application(db, tenant, row.application_id).workflows.get(row.workflow_id) or {}
+    offer = fr.kyc_offer(organization, workflow)
+    if offer["available"]:
+        from kyc.partners.context import set_partner
+        set_partner(db, organization.partner_id)
+        linked = fr.linked_identity(db, organization.partner_id, record.id)
+        offer["agreed"] = linked is not None and linked.enrollment_status == "ENROLLED" and linked.consent_withdrawn_at is None
+    return offer
+
+
+class FaceRecognitionChoice(Strict):
+    agree: bool
+    notice_version: str | None = None
+
+
+@router.post("/verification-sessions/{session_id}/face-recognition-consent")
+def face_recognition_consent(session_id: UUID, body: FaceRecognitionChoice, request: Request, tenant: Capture, db: Database):
+    """Optional, after the verification: the person agrees (or declines) that this partner may recognize their face
+    next time, from the selfie they just took. Separate from the KYC consent; nothing happens without a yes."""
+    from kyc.partners import face_recognition as fr
+    row, record = _hosted_session(db, tenant, session_id, request.state.request_id)
+    if row is None:
+        raise HTTPException(404, detail="Face recognition is not offered for this verification.")
+    organization = db.get(Organization, tenant.organization_id)
+    workflow = service.application(db, tenant, row.application_id).workflows.get(row.workflow_id) or {}
+    if not fr.kyc_offer(organization, workflow)["available"]:
+        raise HTTPException(409, detail="Face recognition is not offered for this verification.")
+    return fr.agree_from_kyc(db, request, organization, record, body.agree, body.notice_version or "")
 
 
 def _hosted_options(db, tenant, row, record) -> tuple[list[str], str]:

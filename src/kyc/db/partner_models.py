@@ -768,6 +768,10 @@ class PartnerFaceIdentity(Record, Base):
     template_key_version: Mapped[str | None] = mapped_column(sa.String(64))
     template_model: Mapped[str | None] = mapped_column(sa.String(160))
     created_by_user_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    # Set when the person agreed on the verification page to be recognized from their own KYC selfie
+    # (0024): the identity is a link to that KYC session, whose live status decides eligibility.
+    kyc_session_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
+    organization_id: Mapped[UUID | None] = mapped_column(sa.Uuid)
     updated_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), default=now, server_default=sa.func.now(), onupdate=now)
     __table_args__ = (partner_fk(),
                       sa.CheckConstraint("environment = 'SANDBOX'", name="face_identity_sandbox_only"),
@@ -776,7 +780,8 @@ class PartnerFaceIdentity(Record, Base):
                                          name="face_identity_enrollment_status"),
                       sa.CheckConstraint("(template_ciphertext IS NULL) = (template_key_version IS NULL)", name="face_identity_template_key"),
                       sa.UniqueConstraint("partner_id", "kyc_reference", name="uq_partner_face_identities_reference"),
-                      sa.Index("ix_partner_face_identities_status", "partner_id", "enrollment_status"))
+                      sa.Index("ix_partner_face_identities_status", "partner_id", "enrollment_status"),
+                      sa.Index("ix_partner_face_identities_kyc_session", "partner_id", "kyc_session_id"))
 
 
 class PartnerFaceSession(Record, Base):

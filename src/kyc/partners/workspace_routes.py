@@ -26,10 +26,17 @@ def list_verifications(portal: PartnerPortal, environment: Env = "SANDBOX",
                        date_from: Annotated[date | None, Query(alias="from")] = None,
                        date_to: Annotated[date | None, Query(alias="to")] = None,
                        page: Annotated[int, Query(ge=1, le=10_000)] = 1,
-                       page_size: Annotated[int, Query(ge=1, le=100)] = 25):
-    """Search by reference ID (your user_id) or session ID; filter by application, status, decision, document type and date."""
+                       page_size: Annotated[int, Query(ge=1, le=100)] = 25,
+                       identity_verification_status: Annotated[str | None, Query(max_length=32)] = None,
+                       partner_acceptance_status: Annotated[str | None, Query(max_length=16)] = None):
+    """Search by reference ID (your user_id) or session ID; filter by application, status, decision, document type and date.
+
+    `identity_verification_status` filters on the OPS identity result; `partner_acceptance_status` on your own
+    customer acceptance (NOT_REVIEWED, APPROVED, REJECTED, ON_HOLD, or PENDING: verified and awaiting your decision).
+    """
     return verifications.list_verifications(portal, environment, search, status, document_type, date_from, date_to,
-                                            page, page_size, application_id=application_id, decision=decision)
+                                            page, page_size, application_id=application_id, decision=decision,
+                                            identity=identity_verification_status, acceptance=partner_acceptance_status)
 
 
 @verifications_router.get("/{session_id}")
@@ -64,6 +71,22 @@ def cancel_verification(session_id: UUID, portal: PartnerPortal, environment: En
 def retry_verification(session_id: UUID, portal: PartnerPortal, environment: Env = "SANDBOX"):
     """Start a new verification attempt linked to the original session without overwriting prior evidence."""
     return verifications.start_retry_attempt(portal, environment, session_id)
+
+
+@verifications_router.get("/{session_id}/acceptance")
+def verification_acceptance(session_id: UUID, portal: PartnerPortal, environment: Env = "SANDBOX"):
+    """Your customer acceptance status and history for this verification, with the decisions you may record."""
+    return verifications.acceptance(portal, environment, session_id)
+
+
+@verifications_router.post("/{session_id}/acceptance", status_code=201)
+def decide_verification_acceptance(session_id: UUID, body: verifications.AcceptanceDecision, portal: PartnerPortal,
+                                   environment: Env = "SANDBOX"):
+    """Approve, reject or hold the customer for your business (needs customers:accept; audited).
+
+    This is your own acceptance record. It never changes the OPS identity verification status.
+    """
+    return verifications.decide_acceptance(portal, environment, session_id, body)
 
 
 @verifications_router.post("/{session_id}/issues", status_code=201)

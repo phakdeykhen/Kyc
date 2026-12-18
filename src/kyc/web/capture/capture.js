@@ -414,8 +414,55 @@ async function followSession() {
         $("return-link").href = hostedContext.return_url;
         $("return-link").hidden = false;
       }
+      showFaceOffer(finished && ["VERIFIED", "MANUAL_REVIEW"].includes(status));
     }
   }
+}
+
+// Optional, separate consent at the end: the partner may recognize this person later from the selfie just taken.
+const FACE_OFFER_TEXT = {
+  en: { title: "Faster check-in next time?",
+        text: (name) => `Allow ${name} to recognize your face from the selfie you just took. Optional. Your verification is complete either way, and you can ask them to remove it at any time.`,
+        yes: "Allow", no: "No thanks", agreed: "Done. You can be recognized at check-in.", declined: "OK. Your face will not be used for recognition.",
+        failed: "That did not work. You can try again." },
+  km: { title: "ចុះឈ្មោះលឿនជាងមុនលើកក្រោយ?",
+        text: (name) => `អនុញ្ញាតឱ្យ ${name} ស្គាល់មុខរបស់អ្នក ពីរូបថតសែលហ្វីដែលអ្នកទើបថត។ ជាជម្រើស។ ការផ្ទៀងផ្ទាត់របស់អ្នកបានបញ្ចប់រួចហើយ ហើយអ្នកអាចស្នើឱ្យលុបវាបានគ្រប់ពេល។`,
+        yes: "អនុញ្ញាត", no: "ទេ អរគុណ", agreed: "រួចរាល់។ អ្នកអាចត្រូវបានស្គាល់មុខនៅពេលចុះឈ្មោះ។", declined: "យល់ព្រម។ មុខរបស់អ្នកនឹងមិនត្រូវបានប្រើទេ។",
+        failed: "មិនដំណើរការទេ។ សូមព្យាយាមម្តងទៀត។" },
+};
+
+function showFaceOffer(allowed) {
+  const offer = hostedContext && hostedContext.face_recognition_offer;
+  const box = $("face-offer");
+  if (!box || !allowed || !offer || !offer.available) { if (box) box.hidden = true; return; }
+  const text = FACE_OFFER_TEXT[hostedContext.locale === "km" ? "km" : "en"];
+  const name = (hostedContext.branding && hostedContext.branding.display_name) || "this service";
+  $("face-offer-title").textContent = text.title;
+  $("face-offer-text").textContent = text.text(name);
+  $("face-offer-yes").textContent = text.yes;
+  $("face-offer-no").textContent = text.no;
+  const status = $("face-offer-status");
+  const settle = (message) => {
+    $("face-offer-yes").hidden = $("face-offer-no").hidden = true;
+    $("face-offer-text").hidden = true;
+    status.textContent = message;
+    status.hidden = false;
+  };
+  box.hidden = false;
+  if (offer.agreed) return settle(text.agreed);
+  const answer = async (agree) => {
+    $("face-offer-yes").disabled = $("face-offer-no").disabled = true;
+    const result = await api(`/v1/verification-sessions/${state.session.session_id}/face-recognition-consent`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agree, notice_version: offer.notice_version }),
+    });
+    $("face-offer-yes").disabled = $("face-offer-no").disabled = false;
+    if (!result.ok) { status.textContent = text.failed; status.hidden = false; return; }
+    offer.agreed = agree;
+    settle(agree ? text.agreed : text.declined);
+  };
+  $("face-offer-yes").onclick = () => answer(true);
+  $("face-offer-no").onclick = () => answer(false);
 }
 
 async function refreshSession() {

@@ -430,3 +430,129 @@ class FaceRecognitionPortalTests(PortalCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FaceRecognitionFromKycTests(FaceRecognitionPortalTests):
+    """A person who finished KYC agrees on the verification page; recognition then finds them from their selfie."""
+
+    async def hosted_session(self, browser, offer=True):
+        org = await self.environment_org(browser)
+        workflow = {"country": "KH", "expected_document_type": "KH_NATIONAL_ID", "offer_face_recognition": offer}
+        code, app, _ = await browser.post("/api/partner/applications?environment=SANDBOX", {
+            "name": "Front desk", "workflows": {"checkin": workflow}, "return_urls": ["https://1.1.1.1/return"],
+            "branding": {"display_name": "JobNex"}})
+        self.assertEqual(code, 201, app)
+        code, credential, _ = await browser.post(f"/api/partner/applications/{app['id']}/credentials?environment=SANDBOX",
+                                                 {"name": "backend"})
+        self.assertEqual(code, 201, credential)
+        code, row, _ = await self.browser().post("/v1/verification-sessions", {
+            "external_subject_id": "CAND-1", "workflow_id": "checkin", "return_url": "https://1.1.1.1/return"},
+            headers={"X-API-Key": credential["secret"], "X-Organization-ID": org})
+        self.assertIn(code, (200, 201), row)
+        capture = {"X-Organization-ID": org, "Authorization": "Bearer " + row["capture_token"]}
+        return UUID(org), UUID(row["session_id"]), capture
+
+    def finish_kyc(self, org, session_id, status, identity=6):
+        """Stand-in for a finished KYC: its status, the selfie template and the names read from the card."""
+        from kyc.db.models import BiometricTemplate, DocumentField, IdentityDocument, KYCSession
+        from kyc.domain.enums import SessionStatus
+        from kyc.biometrics.embeddings import serialize_embedding
+        from kyc.services.biometrics import _template_context
+        from tests.test_liveness import unit
+        from datetime import datetime, timedelta, timezone
+        from uuid import uuid4
+        with Session(self.engine) as db, db.begin():
+            record = db.get(KYCSession, session_id)
+            record.status = SessionStatus(status)
+            embedding = unit(identity)
+            template_id = uuid4()
+            sealed, version = self.app.state.biometric_cipher.seal(
+                serialize_embedding(embedding), _template_context(record, template_id, "LIVE_SELFIE", embedding))
+            db.add(BiometricTemplate(id=template_id, organization_id=org, session_id=session_id, source="LIVE_SELFIE",
+                                     model_name=embedding.model_name, model_version=embedding.model_version,
+                                     model_sha256=embedding.model_sha256, template_ciphertext=sealed, key_version=version,
+                                     delete_after=datetime.now(timezone.utc) + timedelta(days=30)))
+            cipher = self.app.state.field_cipher
+            document = db.scalar(sa.select(IdentityDocument).where(IdentityDocument.session_id == session_id))
+            if document is None:
+                document = IdentityDocument(organization_id=org, session_id=session_id, document_type=record.expected_document_type,
+                                            issuing_country="KH", delete_after=datetime.now(timezone.utc) + timedelta(days=30))
+                db.add(document)
+                db.flush()
+            if cipher is not None:
+                for name, value in (("full_name", "KHEN PHAKDEY"), ("full_name_local", "ខេន ភក្តី")):
+                    context = f"field/{org}/{session_id}/{document.id}/{name}/normalized"
+                    sealed_value, field_version = cipher.seal(value, context)
+                    db.add(DocumentField(organization_id=org, session_id=session_id, document_id=document.id, field_name=name,
+                                         normalized_value_ciphertext=sealed_value, key_version=field_version, confidence=0.99))
+
+    def set_status(self, session_id, status):
+        from kyc.db.models import KYCSession
+        from kyc.domain.enums import SessionStatus
+        with Session(self.engine) as db, db.begin():
+            db.get(KYCSession, session_id).status = SessionStatus(status)
+
+    async def test_person_agrees_after_kyc_and_is_recognized_once_verified(self):
+        browser, _ = await self.approved_partner()
+        org, session_id, capture = await self.hosted_session(browser)
+        path = f"/v1/verification-sessions/{session_id}"
+        code, context, _ = await self.browser().get(path + "/capture-context", headers=capture)
+        self.assertEqual(code, 200, context)
+        offer = context["face_recognition_offer"]
+        self.assertEqual((offer["available"], offer["agreed"]), (True, False))
+        # Not before the verification is complete.
+        code, early, _ = await self.browser().post(path + "/face-recognition-consent",
+                                                   {"agree": True, "notice_version": offer["notice_version"]}, headers=capture)
+        self.assertEqual(code, 409, early)
+        self.finish_kyc(org, session_id, "MANUAL_REVIEW")
+        # A wrong notice is refused; "No thanks" creates nothing.
+        code, bad, _ = await self.browser().post(path + "/face-recognition-consent", {"agree": True, "notice_version": "old"},
+                                                 headers=capture)
+        self.assertEqual(code, 422, bad)
+        code, declined, _ = await self.browser().post(path + "/face-recognition-consent", {"agree": False}, headers=capture)
+        self.assertEqual((code, declined), (200, {"agreed": False}))
+        with Session(self.engine) as db:
+            self.assertEqual(db.scalar(sa.select(sa.func.count()).select_from(PartnerFaceIdentity)
+                                       .where(PartnerFaceIdentity.kyc_session_id == session_id)), 0)
+        code, agreed, _ = await self.browser().post(path + "/face-recognition-consent",
+                                                    {"agree": True, "notice_version": offer["notice_version"]}, headers=capture)
+        self.assertEqual((code, agreed), (200, {"agreed": True}), agreed)
+        code, context, _ = await self.browser().get(path + "/capture-context", headers=capture)
+        self.assertTrue(context["face_recognition_offer"]["agreed"])
+
+        # Still in review: listed as pending, and not found.
+        code, people, _ = await browser.get(f"{BASE}/identities")
+        self.assertEqual(code, 200, people)
+        person = next(item for item in people["items"] if item["from_kyc"])
+        self.assertEqual((person["kyc_status"], person["enrollment_status"], person["synthetic"]), ("PENDING", "ENROLLED", False))
+        self.assertTrue(person["has_template"])
+        result = await self.recognize(browser, identity=6)
+        self.assertEqual(result["result_status"], "NO_MATCH", result)
+
+        # Verified by a reviewer: recognized from the KYC selfie, with the names read from the card.
+        self.set_status(session_id, "VERIFIED")
+        result = await self.recognize(browser, identity=6)
+        self.assertEqual(result["result_status"], "MATCHED", result)
+        self.assertEqual((result["identity"]["full_name_en"], result["identity"]["full_name_km"]), ("KHEN PHAKDEY", "ខេន ភក្តី"))
+        self.assertFalse(result["identity"]["synthetic"])
+        # Someone else's face is not.
+        self.assertNotEqual((await self.recognize(browser, identity=7))["result_status"], "MATCHED")
+        # Its details follow the KYC: the partner cannot edit or camera-enroll it.
+        code, refused, _ = await browser.put(f"{BASE}/identities/{person['id']}", {
+            "kyc_reference": "X-1", "full_name_km": "x", "synthetic_data_confirmed": True})
+        self.assertEqual(code, 409, refused)
+        # Rejected later: no longer found.
+        self.set_status(session_id, "REJECTED")
+        self.assertEqual((await self.recognize(browser, identity=6))["result_status"], "NO_MATCH")
+        self.assertIn("FACE_ENROLLMENT_CREATED", await self.audit_actions(browser))
+
+    async def test_not_offered_unless_the_workflow_asks(self):
+        browser, _ = await self.approved_partner()
+        org, session_id, capture = await self.hosted_session(browser, offer=False)
+        path = f"/v1/verification-sessions/{session_id}"
+        code, context, _ = await self.browser().get(path + "/capture-context", headers=capture)
+        self.assertFalse(context["face_recognition_offer"]["available"])
+        self.finish_kyc(org, session_id, "VERIFIED")
+        code, refused, _ = await self.browser().post(path + "/face-recognition-consent",
+                                                     {"agree": True, "notice_version": NOTICE_VERSION}, headers=capture)
+        self.assertEqual(code, 409, refused)

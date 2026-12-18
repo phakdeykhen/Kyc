@@ -303,6 +303,10 @@ body.hosted .consent input { width: 22px; height: 22px; border-radius: 6px; }
 body.hosted .muted.small { font-size: 0.76rem; }
 /* Once consent is given it is shown as one line, so the shutter moves up. */
 body.hosted .consent:has(input:checked) span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The one-line text must shrink inside the box: a flex or grid item keeps its full text width unless allowed to
+   shrink, and on a phone that pushed the whole page wider than the screen once the box was ticked. */
+body.hosted .consent { min-width: 0; max-width: 100%; box-sizing: border-box; }
+body.hosted .consent span { min-width: 0; flex: 1 1 auto; }
 
 @media (max-width: 520px) {
   body.hosted .bar { padding: 8px 14px 0; }
@@ -335,3 +339,9 @@ body.hosted .choice-row:focus-visible { outline-offset: -2px; }
 /* Continue on your phone: QR code of this same link */
 body.hosted #handoff { justify-items: center; text-align: center; padding: 18px 4px; }
 .handoff-qr { width: 232px; height: 232px; padding: 10px; border-radius: 18px; background: #fff; image-rendering: pixelated; }
+
+/* Optional face check-in offer on the finish screen. */
+.face-offer { display: grid; gap: 8px; padding: 14px; border-radius: 14px; border: 1px solid var(--line); text-align: left; }
+.face-offer p { margin: 0; }
+.face-offer-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.face-offer-actions button { flex: 1 1 120px; }

@@ -59,3 +59,27 @@ class NFCStatus(StrEnum):
     NFC_FAILED = "NFC_FAILED"
     NFC_READ = "NFC_READ"
     NFC_VERIFIED = "NFC_VERIFIED"
+
+
+class IdentityVerificationStatus(StrEnum):
+    """OPS identity verification outcome, derived from the session status and the latest OPS review.
+
+    Kept strictly apart from PartnerAcceptanceStatus: a partner can never change it.
+    """
+
+    PENDING = "PENDING"
+    PROCESSING = "PROCESSING"
+    VERIFIED = "VERIFIED"
+    MANUAL_REVIEW = "MANUAL_REVIEW"
+    RESUBMISSION_REQUIRED = "RESUBMISSION_REQUIRED"
+    REJECTED = "REJECTED"
+    EXPIRED = "EXPIRED"
+
+
+class PartnerAcceptanceStatus(StrEnum):
+    """The partner's own business decision about a customer. Never changes identity verification."""
+
+    NOT_REVIEWED = "NOT_REVIEWED"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    ON_HOLD = "ON_HOLD"

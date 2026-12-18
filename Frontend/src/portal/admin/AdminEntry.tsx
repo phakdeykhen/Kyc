@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import AdminApplications from "./AdminApplicationsPage";
 import AdminConsolePage from "./AdminConsolePage";
 import AdminGoLive from "./AdminGoLivePage";
+import AdminIdentityReview from "./AdminIdentityReviewPage";
 import AdminNotifications from "./AdminNotificationsPage";
 import AdminOverview from "./AdminOverviewPage";
 import AdminPartners from "./AdminPartnersPage";
@@ -18,7 +19,14 @@ const ADMIN_PAGES: Partial<Record<AdminPage, ReactElement>> = {
   registrations: <AdminApplications />,
   golive: <AdminGoLive />,
   sessions: <AdminSessions />,
-  review: <AdminSessions status="MANUAL_REVIEW" />,
+  // Two-level review, level one: OPS identity verification (assignment, evidence, decisions).
+  review: <AdminIdentityReview view="MANUAL_REVIEW" />,
+  "identity-queue": <AdminIdentityReview view="QUEUE" />,
+  "identity-verified": <AdminIdentityReview view="VERIFIED" />,
+  "identity-rejected": <AdminIdentityReview view="REJECTED" />,
+  "identity-resubmission": <AdminIdentityReview view="RESUBMISSION_REQUIRED" />,
+  "identity-history": <AdminIdentityReview view="HISTORY" />,
+  "identity-audit": <AdminIdentityReview view="AUDIT" />,
   inbox: <AdminNotifications />,
   "face-recognition": <AdminFaceRecognition view="overview" />,
   "face-enrollments": <AdminFaceRecognition view="enrollments" />,

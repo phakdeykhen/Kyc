@@ -124,6 +124,15 @@
       <ul id="instructions" class="instructions"></ul>
       <dl id="scores" class="scores"></dl>
       <p id="next" class="muted"></p>
+      <div class="face-offer" id="face-offer" hidden>
+        <strong id="face-offer-title">Faster check-in next time?</strong>
+        <p id="face-offer-text" class="muted">Allow this service to recognize your face from the selfie you just took. Optional. Your KYC is complete either way, and you can ask them to remove it at any time.</p>
+        <div class="face-offer-actions">
+          <button type="button" class="primary" id="face-offer-yes">Allow</button>
+          <button type="button" id="face-offer-no">No thanks</button>
+        </div>
+        <p class="face-offer-status muted" id="face-offer-status" role="status" hidden></p>
+      </div>
     </section>
     <a class="panel" id="return-link" hidden>Return to the service</a>
   </main>

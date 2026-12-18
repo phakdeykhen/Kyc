@@ -34,6 +34,8 @@ ROLES = {
     "REVIEWER": frozenset({"VIEW_CASE", "VIEW_IDENTITY", "VIEW_IMAGES", "DECIDE", "CREATE_SESSION"}),
     "AUDITOR": frozenset({"VIEW_CASE"}),
 }
+# OPS Superadmin identity review: everything a reviewer may do on a case, but no session creation.
+SUPERADMIN_PERMISSIONS = frozenset({"VIEW_CASE", "VIEW_IDENTITY", "VIEW_IMAGES", "DECIDE"})
 
 # Reason codes are a fixed vocabulary per action; the free-text note carries the detail.
 REASONS = {
@@ -65,10 +67,18 @@ class ReviewerContext:
     permissions: frozenset[str]
     # Records a refused action outside the request's transaction, which the 403 rolls back (Phase 17).
     on_denied: Callable[[str], None] | None = field(default=None, compare=False, repr=False)
+    # "reviewer" for an organization reviewer token; "platform_admin" for an OPS Superadmin reviewing
+    # identity verification across partner environments from the admin console.
+    actor_kind: str = "reviewer"
 
     @property
     def actor_id(self) -> str:
-        return f"reviewer:{self.reviewer_id}"
+        return f"{self.actor_kind}:{self.reviewer_id}"
+
+    @property
+    def record_id(self) -> str:
+        """What manual_reviews.reviewer_id stores: the bare reviewer UUID, or the admin's prefixed actor ID."""
+        return str(self.reviewer_id) if self.actor_kind == "reviewer" else self.actor_id
 
     def require(self, permission: str) -> None:
         if permission not in self.permissions:
