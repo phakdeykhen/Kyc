@@ -5,8 +5,14 @@ import 'package:flutter/material.dart';
 import '../api/api_error.dart';
 import '../api/capture_api.dart';
 import '../app_state.dart';
+import '../countries.dart';
+import '../sdk/sdk_shell.dart';
+import '../sdk/sdk_screens.dart';
+import '../sdk/sdk_style.dart';
+import '../theme.dart';
 import '../widgets/liveness_step.dart';
 import '../widgets/photo_step.dart';
+import 'home_screen.dart' show documentLabels;
 import 'result_screen.dart';
 
 const _sideNames = {'DATA_PAGE': 'Photo page', 'FRONT': 'Front side', 'BACK': 'Back side'};
@@ -31,8 +37,9 @@ class FlowScreen extends StatefulWidget {
 class _FlowScreenState extends State<FlowScreen> {
   Map<String, dynamic>? _session;
   bool _consented = false;
-  bool _documentConsent = false;
-  bool _biometricConsent = false;
+  // Intros shown once before the first camera of each kind, as on the web.
+  bool _introDocument = false;
+  bool _introFace = false;
   bool _savingConsent = false;
   String? _error;
   Timer? _poll;
@@ -93,7 +100,10 @@ class _FlowScreenState extends State<FlowScreen> {
   }
 
   Future<void> _consent() async {
-    setState(() => _savingConsent = true);
+    setState(() {
+      _savingConsent = true;
+      _error = null;
+    });
     try {
       // Document consent is recorded once, before the first upload; a resumed run may be past it.
       final status = _session?['status'];
@@ -122,18 +132,102 @@ class _FlowScreenState extends State<FlowScreen> {
     return null;
   }
 
-  Widget _body() {
+  /// The steps after consent, as the web shows them in its step bar.
+  List<String> _steps(String level) => [
+        'document',
+        if (level != 'DOCUMENT_ONLY') 'selfie',
+        if (level == 'DOCUMENT_FACE_LIVENESS' || level == 'DOCUMENT_FACE_LIVENESS_NFC') 'liveness',
+        if (level == 'DOCUMENT_FACE_LIVENESS_NFC') 'nfc',
+        'decision',
+      ];
+
+  static const _stepOf = {
+    'CREATED': 'document',
+    'DOCUMENT_REQUIRED': 'document',
+    'DOCUMENT_PROCESSING': 'document',
+    'SELFIE_REQUIRED': 'selfie',
+    'LIVENESS_REQUIRED': 'liveness',
+    'NFC_REQUIRED': 'nfc',
+    'PROCESSING': 'decision',
+  };
+
+  List<ProgressState>? _progress() {
+    final session = _session;
+    if (session == null) return null;
+    final status = session['status'] as String;
+    final steps = _steps('${session['verification_level']}');
+    // The consent screen is step one; the capture steps follow.
+    final position = !_consented ? 0 : steps.indexOf(_stepOf[status] ?? 'document').clamp(0, steps.length - 1) + 1;
+    return [
+      for (var i = 0; i <= steps.length; i++) i < position ? ProgressState.done : i == position ? ProgressState.active : ProgressState.todo,
+    ];
+  }
+
+  String get _documentLabel => documentLabels[widget.documentType] ?? humanize(widget.documentType);
+
+  int get _sideCount {
+    final capture = _session?['document_capture'] as Map?;
+    final required = capture?['required_sides'] as List?;
+    if (required != null && required.isNotEmpty) return required.length;
+    return _isPassport(widget.documentType) ? 1 : 2;
+  }
+
+  Widget _screen() {
     final session = _session;
     if (session == null) {
-      return Center(child: _error == null ? const CircularProgressIndicator() : _Problem(_error!, onRetry: _refresh));
+      if (_error != null) {
+        return Padding(padding: const EdgeInsets.all(20), child: Align(alignment: Alignment.topCenter, child: SdkError(_error!, onRetry: _refresh)));
+      }
+      return const Center(
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: Sdk.muted)),
+          SizedBox(width: 10),
+          Text('Loading your verification…', style: TextStyle(fontSize: 14, color: Sdk.muted)),
+        ]),
+      );
     }
-    if (!_consented) return _consentView();
     final status = session['status'] as String;
+    final docStatus = status == 'CREATED' || status == 'DOCUMENT_REQUIRED';
+    if (!_consented) {
+      final country = '${session['country'] ?? ''}'.toUpperCase();
+      return SdkWelcome(
+        countryFlag: country.length == 2 ? flag(country) : '',
+        countryName: countries[country] ?? (country.isEmpty ? '—' : country),
+        documentLabel: _documentLabel,
+        includesFace: session['verification_level'] != 'DOCUMENT_ONLY',
+        busy: _savingConsent,
+        error: _error,
+        onAgree: _consent,
+      );
+    }
+    final recapture = (session['document_capture'] as Map?)?['state'] == 'RECAPTURE';
+    if (docStatus && !_introDocument && !recapture) {
+      return SdkIntro.document(documentLabel: _documentLabel, sideCount: _sideCount, onContinue: () => setState(() => _introDocument = true));
+    }
+    if (status == 'SELFIE_REQUIRED' && !_introFace) {
+      return SdkIntro.face(onContinue: () => setState(() => _introFace = true));
+    }
+    if (status == 'DOCUMENT_PROCESSING' || status == 'PROCESSING') {
+      return SdkProcessing(key: ValueKey(status), readingDocument: status == 'DOCUMENT_PROCESSING', onRefresh: _refresh);
+    }
+    if (docStatus && _nextSide() == null) {
+      return SdkProcessing(key: const ValueKey('DOCUMENT_PROCESSING'), readingDocument: true, onRefresh: _refresh);
+    }
+    return SdkEnter(
+      key: ValueKey('stage-$status'),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (_error != null) Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: SdkError(_error!, onRetry: _refresh)),
+        const SizedBox(height: 22),
+        Expanded(child: _stage(session, status)),
+      ]),
+    );
+  }
+
+  Widget _stage(Map<String, dynamic> session, String status) {
     switch (status) {
       case 'CREATED':
       case 'DOCUMENT_REQUIRED':
-        final side = _nextSide();
-        if (side == null) return _waiting('Checking your document…');
+        final side = _nextSide()!;
         final capture = session['document_capture'] as Map?;
         final recapture = capture?['state'] == 'RECAPTURE';
         final passport = _isPassport(widget.documentType);
@@ -157,8 +251,6 @@ class _FlowScreenState extends State<FlowScreen> {
           guide: (jpeg) => _withToken(() => widget.capture.documentGuide(side, jpeg)),
           onAccepted: _refresh,
         );
-      case 'DOCUMENT_PROCESSING':
-        return _waiting('Reading your document…');
       case 'SELFIE_REQUIRED':
         return PhotoStep(
           key: ValueKey('selfie-$_stepKey'),
@@ -174,95 +266,24 @@ class _FlowScreenState extends State<FlowScreen> {
       case 'NFC_REQUIRED':
         return const _Problem('This workflow needs an NFC chip read, which the simulator does not do.');
       default:
-        return _waiting('Finishing…');
+        return SdkProcessing(key: ValueKey(status), readingDocument: false, onRefresh: _refresh);
     }
   }
 
-  Widget _waiting(String text) => Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const CircularProgressIndicator(),
-          const SizedBox(height: 16),
-          Text(text, style: Theme.of(context).textTheme.titleMedium),
-        ]),
-      );
-
-  Widget _consentView() {
-    final text = Theme.of(context).textTheme, scheme = Theme.of(context).colorScheme;
-    return ListView(padding: const EdgeInsets.all(20), children: [
-      Icon(Icons.badge_outlined, size: 56, color: scheme.primary),
-      const SizedBox(height: 16),
-      Text('Verify your identity', style: text.headlineSmall),
-      const SizedBox(height: 8),
-      Text("You'll photograph your ID document, take a selfie and do a short head-movement check. It takes about two minutes.",
-          style: text.bodyLarge?.copyWith(color: scheme.onSurfaceVariant)),
-      const SizedBox(height: 20),
-      for (final (icon, label) in [
-        (Icons.credit_card, 'Your ID document'),
-        (Icons.wb_sunny_outlined, 'Good, even light'),
-        (Icons.face_outlined, 'Nothing covering your face'),
-      ])
-        ListTile(contentPadding: EdgeInsets.zero, leading: Icon(icon), title: Text(label)),
-      const SizedBox(height: 8),
-      _Tick(
-        value: _documentConsent,
-        onChanged: (value) => setState(() => _documentConsent = value),
-        text: 'I agree that my identity document is processed to verify who I am.',
-      ),
-      _Tick(
-        value: _biometricConsent,
-        onChanged: (value) => setState(() => _biometricConsent = value),
-        text: 'I agree that my selfie and face movements are processed to match me to the document and check that I am present.',
-      ),
-      if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: TextStyle(color: scheme.error))),
-      const SizedBox(height: 20),
-      FilledButton(
-        onPressed: _documentConsent && _biometricConsent && !_savingConsent ? _consent : null,
-        child: _savingConsent ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)) : const Text('Continue'),
-      ),
-    ]);
-  }
-
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.label),
-        actions: [IconButton(tooltip: 'Refresh', onPressed: _refresh, icon: const Icon(Icons.refresh))],
-      ),
-      body: SafeArea(child: _body()),
-    );
-  }
-}
-
-class _Tick extends StatelessWidget {
-  const _Tick({required this.value, required this.onChanged, required this.text});
-  final bool value;
-  final ValueChanged<bool> onChanged;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: .5),
-        borderRadius: BorderRadius.circular(16),
-        child: CheckboxListTile(
-          value: value,
-          onChanged: (next) => onChanged(next ?? false),
-          controlAffinity: ListTileControlAffinity.leading,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(text),
-        ),
-      ),
+    return SdkShell(
+      partnerName: widget.state.organizationName,
+      progress: _progress(),
+      onClose: () => Navigator.of(context).maybePop(),
+      child: _screen(),
     );
   }
 }
 
 class _Problem extends StatelessWidget {
-  const _Problem(this.message, {this.onRetry});
+  const _Problem(this.message);
   final String message;
-  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -272,7 +293,6 @@ class _Problem extends StatelessWidget {
         Icon(Icons.error_outline, size: 48, color: Theme.of(context).colorScheme.error),
         const SizedBox(height: 12),
         Text(message, textAlign: TextAlign.center),
-        if (onRetry != null) ...[const SizedBox(height: 16), OutlinedButton(onPressed: onRetry, child: const Text('Try again'))],
       ]),
     );
   }

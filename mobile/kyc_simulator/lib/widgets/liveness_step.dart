@@ -269,7 +269,7 @@ class _LivenessStepState extends State<LivenessStep> {
               ),
           ]),
         const SizedBox(height: 10),
-        Text(_coach, textAlign: TextAlign.center, style: text.titleSmall?.copyWith(color: _good ? const Color(0xFF1E8E3E) : null)),
+        Text(_coach, textAlign: TextAlign.center, style: text.titleSmall?.copyWith(color: _good ? const Color(0xFF34A853) : null)),
         for (final tip in _tips)
           Padding(
             padding: const EdgeInsets.only(top: 4),
