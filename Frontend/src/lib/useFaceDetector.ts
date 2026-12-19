@@ -35,15 +35,17 @@ function loadDetector(): Promise<FaceDetector> {
   return loading;
 }
 
-/** Same limits as the oval guide: one face, centred, filling a sensible part of the frame. */
-function fitOf(faces: FaceBox[]): FaceFit {
+/** Same limits as the oval guide: one face, centred, filling a sensible part of the frame. `walkBy`
+ *  (quick check, nobody stops): smaller and less centred faces are accepted, down to what the server
+ *  still measures (about 120 pixels across in a 960-pixel frame). */
+function fitOf(faces: FaceBox[], walkBy: boolean): FaceFit {
   if (faces.length === 0) return "none";
   if (faces.length > 1) return "multiple";
   const [face] = faces;
-  if (face.width < 0.22) return "far";
+  if (face.width < (walkBy ? 0.14 : 0.22)) return "far";
   if (face.width > 0.7) return "near";
   const cx = face.x + face.width / 2, cy = face.y + face.height / 2;
-  if (Math.abs(cx - 0.5) > 0.15 || Math.abs(cy - 0.5) > 0.2) return "off_center";
+  if (Math.abs(cx - 0.5) > (walkBy ? 0.3 : 0.15) || Math.abs(cy - 0.5) > (walkBy ? 0.3 : 0.2)) return "off_center";
   return "good";
 }
 
@@ -53,7 +55,7 @@ function fitOf(faces: FaceBox[]): FaceFit {
  * quality and liveness are still decided by the server from the frames uploaded afterwards.
  * `readingRef` is updated every frame without re-rendering; `reading` is the same, at most ~15 a second.
  */
-export function useFaceDetector(videoRef: RefObject<HTMLVideoElement | null>, active: boolean) {
+export function useFaceDetector(videoRef: RefObject<HTMLVideoElement | null>, active: boolean, walkBy = false) {
   const readingRef = useRef<FaceReading>(EMPTY);
   const [reading, setReading] = useState<FaceReading>(EMPTY);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable">("loading");
@@ -86,7 +88,7 @@ export function useFaceDetector(videoRef: RefObject<HTMLVideoElement | null>, ac
                 score: detection.categories[0]?.score ?? 0 }];
             });
           } catch { faces = []; }
-          const fit = fitOf(faces);
+          const fit = fitOf(faces, walkBy);
           const face = faces[0];
           // Steady: the face centre moved under 4% of the frame and its size under 10% since the last frame.
           const still = fit === "good" && previous !== null && face !== undefined
@@ -103,7 +105,7 @@ export function useFaceDetector(videoRef: RefObject<HTMLVideoElement | null>, ac
       handle = requestAnimationFrame(tick);
     }).catch(() => { if (!stopped) setStatus("unavailable"); });
     return () => { stopped = true; cancelAnimationFrame(handle); };
-  }, [active, videoRef]);
+  }, [active, videoRef, walkBy]);
 
   return { reading, readingRef, status };
 }

@@ -215,7 +215,9 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
   });
   const runRef = useRef(0);
   const autoRef = useRef(false);
-  const detector = useFaceDetector(camera.videoRef, camera.state === "live");
+  // Quick check (greeting only, no head movement): people are recognized while they walk past.
+  const walkBy = !capabilities.liveness_required;
+  const detector = useFaceDetector(camera.videoRef, camera.state === "live", walkBy);
   const detectorReady = useRef(false);
   detectorReady.current = detector.status === "ready";
 
@@ -307,11 +309,14 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
     const deadline = waiting ? Infinity : Date.now() + 45000;
     const expires = new Date(session.expires_at).getTime() - 15000;
     let lastFit: FaceFit | null = null;
+    let serverHintUntil = 0;
     while (alive()) {
       if (Date.now() > deadline) throw new Error("No usable face was found in time. Check the lighting and try again.");
       if (Date.now() > expires) return false;
       const reading = detector.readingRef.current;
-      if (reading.fit !== lastFit) {
+      // Walk-by: the first well-placed frame goes straight to recognition; the server checks its quality.
+      if (walkBy && reading.fit === "good") return true;
+      if (reading.fit !== lastFit && Date.now() > serverHintUntil) {
         lastFit = reading.fit;
         setHint(FIT_HINT[reading.fit]);
         setPhase(reading.fit === "none" ? (waiting ? "waiting" : "detecting") : reading.fit === "good" ? "face_detected" : "position");
@@ -322,11 +327,14 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
       const preview = await previewFrame(session.id, frame);
       if (!alive()) return false;
       if (preview.state === "FACE_DETECTED") { setHint(""); return true; }
+      // Keep the server's reason on screen; the browser's "face in place" must not hide it.
       const instruction = preview.instructions[0] ?? preview.reason_codes[0];
-      setHint(preview.state === "MULTIPLE_FACES" ? FIT_HINT.multiple : instruction ? STEP_HINT[instruction] ?? humanize(instruction) : "");
+      setHint(preview.state === "MULTIPLE_FACES" ? FIT_HINT.multiple : preview.state === "NO_FACE" ? "Face the camera directly."
+        : instruction ? STEP_HINT[instruction] ?? humanize(instruction) : "Hold still in good light.");
       setPhase(preview.state === "QUALITY_INSUFFICIENT" ? "quality" : "position");
+      serverHintUntil = Date.now() + 1500;
       lastFit = null;
-      await sleep(300);
+      await sleep(250);
     }
     return false;
   };
@@ -465,6 +473,8 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
         if (!(await position(session, alive, true))) continue;  // expired while nobody came: new session
         const decided = await challenge(session, alive);
         if (!decided || !alive()) continue;
+        // Walk-by: a blurred frame of a moving person is retried at once with the next frames.
+        if (walkBy && (decided.result_status === "POOR_QUALITY" || decided.result_status === "LIVENESS_FAILED")) continue;
         finish(decided);
         await sleep(AUTO_RESULT_MS);
         next = await awaitLeave(alive);
