@@ -186,7 +186,7 @@ GUIDE_IGNORED = {"RESOLUTION_TOO_LOW"}
 
 
 def guide_capture(db: Session, tenant: TenantContext, session_id: UUID, side: str, data: bytes,
-                  engine: DocumentQualityEngine, limits: CaptureLimits) -> dict | JSONResponse:
+                  engine: DocumentQualityEngine, limits: CaptureLimits, face_engine=None) -> dict | JSONResponse:
     """Live framing feedback for auto-capture: is a whole card in view, sharp and big enough?
 
     Advisory only. Nothing is stored or audited and no attempt is used; the photo taken
@@ -210,6 +210,19 @@ def guide_capture(db: Session, tenant: TenantContext, session_id: UUID, side: st
     assessment = engine.assess(capture, requirement.aspect_ratio)
     reasons = [code for code in assessment.reason_codes if code not in GUIDE_IGNORED]
     instructions = [] if not reasons else [item for item in assessment.instructions if item != "USE_HIGHER_RESOLUTION"]
+    if not reasons and face_engine is not None and side == portrait_side(record.expected_document_type):
+        # A sheet of paper, a book or a screen can pass the shape and image checks. The upload then
+        # refuses it for having no portrait, and auto-capture would fire again and again, each time
+        # using an attempt. So the side with the portrait is "ready" only when one face shows in the
+        # card's portrait area. Detection only: this preview is small, the full portrait gate runs on
+        # the photo itself.
+        try:
+            faces = face_engine.detect(portrait_crop(capture.pixels, record.expected_document_type, side))
+        except Exception:  # noqa: BLE001 - advisory: an engine problem leaves the decision to the upload gate
+            faces = None
+        if faces is not None and len(faces) != 1:
+            reasons = ["DOCUMENT_PORTRAIT_NOT_FOUND"]
+            instructions = ["CAPTURE_DATA_PAGE" if side == "DATA_PAGE" else "CAPTURE_FRONT"]
     corners = assessment.geometry.get("corners") if assessment.geometry.get("document_detected") else None
     fill = None
     if corners:

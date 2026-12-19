@@ -355,6 +355,28 @@ class DocumentGuideTests(CaptureAPICase):
             self.assertEqual(db.get(KYCSession, UUID(session_id)).status, SessionStatus.CREATED)
         self.assertEqual(self.stored_files(), [])
 
+    async def test_guide_is_not_ready_without_a_portrait_on_the_card(self):
+        # A printed page or a book passes the shape and image checks; without a face in the portrait
+        # area the side with the portrait must not say ready, or auto-capture keeps using attempts.
+        from tests.test_biometrics_api import InjectedFaceEngine
+        face = InjectedFaceEngine()
+        self.app.state.face_engine = face
+        session_id = await self.create()
+        preview = images.encode(images.scene(images.card(560), size=(800, 600)))
+        face.reference_faces = 0
+        code, body, _ = await self.guide(session_id, preview)
+        self.assertEqual(code, 200, body)
+        self.assertFalse(body["ready"], body)
+        self.assertEqual(body["reason_codes"], ["DOCUMENT_PORTRAIT_NOT_FOUND"])
+        self.assertEqual(body["instructions"], ["CAPTURE_FRONT"])
+        face.reference_faces = 1
+        code, body, _ = await self.guide(session_id, preview)
+        self.assertTrue(body["ready"], body)
+        calls = len(face.calls)
+        code, body, _ = await self.guide(session_id, preview, side="BACK")  # no portrait on the back
+        self.assertTrue(body["ready"], body)
+        self.assertEqual(len(face.calls), calls)
+
     async def test_guide_refuses_a_side_the_document_does_not_have(self):
         session_id = await self.create()
         code, body, _ = await self.guide(session_id, GOOD, side="DATA_PAGE")

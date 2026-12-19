@@ -27,6 +27,8 @@ const instructionText = {
   'ONE_FACE_ONLY': 'Only your face should be in view.',
   'USE_ORIGINAL_DOCUMENT': 'Use the original document, not a copy or a screen.',
   'RETAKE': 'Please take the photo again.',
+  'CAPTURE_FRONT': 'Show the front of the card, with your photo.',
+  'CAPTURE_DATA_PAGE': 'Show the passport page with your photo.',
 };
 
 String adviceFor(String code) => instructionText[code] ?? humanize(code);

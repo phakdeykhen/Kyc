@@ -70,6 +70,11 @@ class InjectedFaceEngine:
                               detection=detection if count == 1 else None, face_count=count,
                               policy_version="TEST-FACE-QUALITY-v1")
 
+    def detect(self, image):
+        self.calls.append(("detect", None))
+        box = FaceDetection((30, 30, 200, 240), ((70, 100), (180, 100), (130, 150), (85, 210), (170, 210)), .99)
+        return [box] * self.reference_faces
+
     def embed(self, image, detection):
         self.calls.append(("embed", image is self.reference_image))
         if self.embed_unavailable:

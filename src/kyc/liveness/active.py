@@ -35,7 +35,7 @@ COVERAGE = {
 
 @dataclass(frozen=True)
 class ActiveLivenessPolicy:
-    version: str = "ACTIVE-GEOMETRY-2026.10.22"
+    version: str = "ACTIVE-GEOMETRY-2026.12.19"
     calibrated: bool = False
     movement: float = 0.08           # minimum directed change of a (≈10° head turn)
     # Minimum change of b for LOOK_UP / LOOK_DOWN. Real faces show less vertical change per degree than
@@ -44,6 +44,12 @@ class ActiveLivenessPolicy:
     # even 40° changes b by under 0.05 while its eye/mouth aspect changes by over 50%, which the planar
     # check flags, so 0.055 stays above what a tilted print produces.
     vertical_movement: float = 0.055
+    # Minimum fall of b for LOOK_UP only. With a phone held below the face, lifting the chin moves the nose
+    # toward the eye line far less than lowering it moves it toward the mouth: a recorded phone session
+    # (2026-12-19) reached about +0.09 looking down but only 0.04–0.05 looking up, so LOOK_UP timed out
+    # while every other step passed. 0.04 is still near the 0.05 ceiling a tilted flat photo produces, so the
+    # planar check (eye/mouth aspect change without nose movement) remains the guard against prints.
+    up_movement: float = 0.04
     # How far the neutral (step 0) face may be turned sideways, judged on the median of its frames. 0.04 (≈5°)
     # refused people looking at a laptop screen beside the camera ("Baseline not frontal") after the live check
     # had said "Face detected". Movement is measured from this neutral pose, so a small offset does not help a
@@ -98,7 +104,7 @@ def guide(baseline: PoseSample, sample: PoseSample, step: str,
         return Guidance("NOT_CENTERED", 0.0)
     axis, sign = DIRECTIONS[step]
     move = sign * (getattr(sample, axis) - getattr(baseline, axis))
-    needed = required_movement(policy, axis)
+    needed = required_movement(policy, step)
     if move >= needed:
         return Guidance("DONE", 1.0)
     if holding and move >= needed * 0.8:
@@ -108,9 +114,11 @@ def guide(baseline: PoseSample, sample: PoseSample, step: str,
     return Guidance("KEEP_GOING", min(0.75, max(0.0, move / needed)) // 0.25 * 0.25)
 
 
-def required_movement(policy: ActiveLivenessPolicy, axis: str) -> float:
-    """The evidence threshold for one axis: `a` for turns, `b` for looking up or down."""
-    return policy.vertical_movement if axis == "b" else policy.movement
+def required_movement(policy: ActiveLivenessPolicy, step: str) -> float:
+    """The evidence threshold for one movement: `a` for turns, `b` for looking up or down."""
+    if step == "LOOK_UP":
+        return policy.up_movement
+    return policy.vertical_movement if DIRECTIONS[step][0] == "b" else policy.movement
 
 
 def movement_visibility(image: Image.Image, face: FaceDetection) -> FaceAssessment:
@@ -250,7 +258,7 @@ def _assess(frames, steps, engine, reference, match_policy, policy: ActiveLivene
         moves = [sign * (getattr(sample, axis) - getattr(baseline, axis)) if sample else float("-inf")
                  for sample in observed.get(index, [])]
         held, longest = 0, 0
-        needed = required_movement(policy, axis)
+        needed = required_movement(policy, name)
         for move in moves:
             held = held + 1 if move >= needed else 0
             longest = max(longest, held)

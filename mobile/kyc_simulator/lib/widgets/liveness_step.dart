@@ -143,6 +143,10 @@ class _LivenessStepState extends State<LivenessStep> {
       }
       _say(kind == 'move' ? 'Move slowly, then hold.' : 'Keep your face in the circle and hold still.');
       var held = <Uint8List>[];
+      // Like the web: hold state survives a wobble the server still calls HOLDING, and "Wrong way"
+      // waits for two wrong frames in a row so a single noisy measurement does not flash it.
+      var holding = false;
+      var wrongFrames = 0;
       final started = DateTime.now();
       while (true) {
         if (_stopped || !mounted || _cancel) throw _Stop('CANCELLED');
@@ -152,22 +156,28 @@ class _LivenessStepState extends State<LivenessStep> {
         if (frame != null) {
           try {
             final body = await widget.api.livenessGuide(challengeId: issued['challenge_id'] as String,
-                nonce: issued['nonce'] as String, step: index, frame: frame, baseline: baseline, baselineExtra: extras);
+                nonce: issued['nonce'] as String, step: index, frame: frame, baseline: baseline, baselineExtra: extras, holding: holding);
             if (_cancel) throw _Stop('CANCELLED');
             final instructions = [for (final code in (body['instructions'] as List? ?? const [])) code as String];
             final recovery = instructions.map((code) => _recovery[code]).whereType<String>().firstOrNull;
             final progress = (body['progress'] as num?)?.toDouble() ?? 0;
             if (body['face'] != 'OK') {
               held = [];
+              holding = false;
+              wrongFrames = 0;
               _say(recovery ?? _faceText[body['face']] ?? _faceText['UNCLEAR']!, phase: ScanFeedback.correction);
             } else {
               final state = body['state'];
               satisfied = kind == 'baseline' ? state == null || state == 'CENTERED' : state == (kind == 'center' ? 'CENTERED' : 'DONE');
+              holding = satisfied || (holding && state == 'HOLDING');
+              wrongFrames = state == 'WRONG_DIRECTION' ? wrongFrames + 1 : 0;
               if (mounted && kind == 'move') setState(() => _movement = satisfied ? 1 : progress);
               if (satisfied) {
                 _say(held.length + 1 >= hold ? 'Step confirmed.' : 'Movement detected. Hold still.',
                     phase: held.length + 1 >= hold ? ScanFeedback.confirmed : ScanFeedback.hold);
-              } else if (state == 'WRONG_DIRECTION') {
+              } else if (holding) {
+                _say(kind == 'move' ? 'Movement detected. Hold still.' : 'Centered. Hold still.', phase: ScanFeedback.hold);
+              } else if (wrongFrames >= 2) {
                 _say('Wrong way. ${_stepText[step] ?? ''}', phase: ScanFeedback.correction);
               } else if (recovery != null) {
                 _say(recovery, phase: ScanFeedback.correction);
@@ -178,6 +188,8 @@ class _LivenessStepState extends State<LivenessStep> {
               }
             }
           } on ApiException catch (error) {
+            holding = false;
+            wrongFrames = 0;
             if (error.status == 409 || error.status == 404) throw _Stop('CLOSED');
             if (error.status != 0 && error.status != 429 && error.status < 500) throw _Stop('ERROR', error.message);
             _say('The connection is slow. Keep still…', phase: ScanFeedback.correction);

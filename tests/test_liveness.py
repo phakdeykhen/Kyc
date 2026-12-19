@@ -1027,3 +1027,22 @@ class NativePhotoAttackTests(unittest.TestCase):
         self.assertIn(outcome.result, (CheckResult.FAIL, CheckResult.REVIEW), outcome)
         self.assertNotIn(CheckResult.PASS, (outcome.result,))
         self.assertFalse(all(step["completed"] for step in outcome.steps[1:]) if outcome.steps else False)
+
+
+class ChinUpThresholdTests(unittest.TestCase):
+    """LOOK_UP has its own, smaller threshold; LOOK_DOWN and turns keep theirs."""
+
+    @staticmethod
+    def sample(a=0.0, b=0.55):
+        from kyc.liveness.geometry import PoseSample
+        return PoseSample(a, b, 0.9, 100.0, (0.0, 0.0))
+
+    def test_phone_chin_lift_counts_for_look_up_only(self):
+        policy = ActiveLivenessPolicy()
+        base = self.sample()
+        # The 2026-12-19 phone recording: a 0.045 lift used to time out at the shared 0.055.
+        self.assertEqual(guide(base, self.sample(b=0.505), "LOOK_UP", policy).state, "DONE")
+        self.assertNotEqual(guide(base, self.sample(b=0.595), "LOOK_DOWN", policy).state, "DONE")
+        self.assertEqual(guide(base, self.sample(b=0.61), "LOOK_DOWN", policy).state, "DONE")
+        self.assertNotEqual(guide(base, self.sample(b=0.52), "LOOK_UP", policy).state, "DONE")
+        self.assertNotEqual(guide(base, self.sample(a=0.05), "TURN_LEFT", policy).state, "DONE")

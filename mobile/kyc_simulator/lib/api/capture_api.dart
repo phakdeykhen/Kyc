@@ -70,8 +70,9 @@ class CaptureApi {
 
   /// Advisory live feedback for one frame of an open challenge. Uses nothing up and stores nothing.
   Future<Map<String, dynamic>> livenessGuide({required String challengeId, required String nonce, required int step,
-      required Uint8List frame, Uint8List? baseline, List<Uint8List> baselineExtra = const []}) {
-    return _multipart('/liveness/guide', {'challenge_id': challengeId, 'nonce': nonce, 'step': '$step'}, [
+      required Uint8List frame, Uint8List? baseline, List<Uint8List> baselineExtra = const [], bool holding = false}) {
+    // `holding` lets the server keep a held movement through a small wobble (advisory hysteresis, never evidence).
+    return _multipart('/liveness/guide', {'challenge_id': challengeId, 'nonce': nonce, 'step': '$step', 'holding': '$holding'}, [
       _jpeg('frame', frame, 'frame.jpg'),
       if (baseline != null) _jpeg('baseline', baseline, 'baseline.jpg'),
       for (var i = 0; i < baselineExtra.length; i++) _jpeg('baseline_extra', baselineExtra[i], 'baseline-${i + 1}.jpg'),

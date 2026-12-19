@@ -193,7 +193,8 @@ def guide_document(session_id: UUID, request: Request, tenant: Capture, db: Data
     if len(data) > settings.max_capture_bytes:
         raise HTTPException(413, detail="Frame is too large.")
     limits = CaptureLimits(settings.max_capture_bytes, settings.max_capture_pixels, settings.max_capture_attempts)
-    return guide_capture(db, tenant, session_id, side, data, state.quality_engine, limits)
+    return guide_capture(db, tenant, session_id, side, data, state.quality_engine, limits,
+                         getattr(state, "face_engine", None))
 
 
 @router.post("/kyc/{session_id}/documents/front", response_model=CaptureResponse, responses=CAPTURE_RESPONSES)
