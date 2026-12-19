@@ -86,13 +86,31 @@ def _capture_side(db, record, document, logical_side):
     return logical_side
 
 
+def portrait_side(document_type) -> str:
+    """The side that carries the holder's portrait for this document type."""
+    layout = getattr(adapter_for(document_type), "layout", None)
+    regions = getattr(layout, "portrait_regions", {}) if layout is not None else {}
+    return next(iter(regions), "DATA_PAGE" if "DATA_PAGE" in requirement_for(document_type).sides else "FRONT")
+
+
+def portrait_crop(pixels, document_type, logical_side: str) -> Image.Image:
+    """Rectify the card (colour, no OCR normalizer) and cut out its portrait region."""
+    layout = getattr(adapter_for(document_type), "layout", None)
+    regions = getattr(layout, "portrait_regions", {}) if layout is not None else {}
+    color, _ = prepare_portrait_side(pixels, requirement_for(document_type).aspect_ratio)
+    region = regions.get(logical_side)
+    if region is not None:
+        left, top, right, bottom = region
+        if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
+            raise ValueError("Invalid document portrait region.")
+        color = color.crop((round(left * color.width), round(top * color.height),
+                            round(right * color.width), round(bottom * color.height)))
+    return color
+
+
 def _reference_image(db, record, document, store, limits):
     """Load a current original; rectify color pixels without the OCR normalizer."""
-    adapter = adapter_for(document.document_type)
-    layout = getattr(adapter, "layout", None)
-    regions = getattr(layout, "portrait_regions", {}) if layout is not None else {}
-    logical_side = next(iter(regions), "DATA_PAGE" if "DATA_PAGE" in requirement_for(document.document_type).sides
-                        else "FRONT")
+    logical_side = portrait_side(document.document_type)
     capture_side = _capture_side(db, record, document, logical_side)
     image = db.scalar(sa.select(DocumentImage).where(
         DocumentImage.organization_id == record.organization_id, DocumentImage.session_id == record.id,
@@ -102,15 +120,7 @@ def _reference_image(db, record, document, store, limits):
     data = store.get(image.encrypted_object_ref, record.organization_id, record.id, image.id)
     # The original was already admitted under the document upload byte limit.
     capture = decode_capture(data, max_bytes=len(data), max_pixels=limits.reference_max_pixels or limits.max_pixels)
-    color, _ = prepare_portrait_side(capture.pixels, requirement_for(document.document_type).aspect_ratio)
-    region = regions.get(logical_side)
-    if region is not None:
-        left, top, right, bottom = region
-        if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
-            raise ValueError("Invalid document portrait region.")
-        color = color.crop((round(left * color.width), round(top * color.height),
-                            round(right * color.width), round(bottom * color.height)))
-    return color, image
+    return portrait_crop(capture.pixels, document.document_type, logical_side), image
 
 
 def _portrait_check(db, record, document, result, reasons, metadata=None):

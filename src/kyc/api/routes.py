@@ -151,7 +151,7 @@ def _capture(session_id: UUID, side: str, file: UploadFile, request: Request, te
     data = file.file.read(settings.max_capture_bytes + 1)
     limits = CaptureLimits(settings.max_capture_bytes, settings.max_capture_pixels, settings.max_capture_attempts)
     outcome = submit_capture(db, tenant, session_id, side, data, state.quality_engine, state.capture_store,
-                             limits, request.state.request_id)
+                             limits, request.state.request_id, getattr(state, "face_engine", None))
     if isinstance(outcome, CaptureResponse) and outcome.status == "DOCUMENT_PROCESSING" \
             and settings.document_processing_mode == "inline":
         # Background tasks run after the response, i.e. after this transaction has committed.

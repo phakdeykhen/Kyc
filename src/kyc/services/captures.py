@@ -23,6 +23,7 @@ from kyc.domain.enums import CheckResult, SessionStatus
 from kyc.domain.state_machine import Event, TERMINAL_STATUSES
 from kyc.engines.capture_quality import CaptureRejected, decode_capture
 from kyc.engines.contracts import DocumentQualityEngine
+from kyc.services.biometrics import portrait_crop, portrait_side
 from kyc.services.sessions import apply_event, is_expired
 from kyc.storage.captures import CaptureStore
 
@@ -78,7 +79,7 @@ def _document(db: Session, record: KYCSession, now: datetime) -> IdentityDocumen
 
 def submit_capture(db: Session, tenant: TenantContext, session_id: UUID, side: str, data: bytes,
                    engine: DocumentQualityEngine, store: CaptureStore, limits: CaptureLimits,
-                   request_id: UUID) -> CaptureResponse | JSONResponse:
+                   request_id: UUID, face_engine=None) -> CaptureResponse | JSONResponse:
     record = db.scalar(sa.select(KYCSession).where(KYCSession.id == session_id,
                        KYCSession.organization_id == tenant.organization_id).with_for_update())
     if record is None:
@@ -123,6 +124,17 @@ def submit_capture(db: Session, tenant: TenantContext, session_id: UUID, side: s
     images = current_images(db, record)
     if assessment.accepted and any(image.sha256 == digest for other, image in images.items() if other != side):
         reasons, instructions = ["SAME_IMAGE_FOR_MULTIPLE_SIDES"], ["CAPTURE_OTHER_SIDE"]
+    if not reasons and face_engine is not None and side == portrait_side(record.expected_document_type):
+        # Check the card portrait now, with the same gate the selfie step uses later. Otherwise an
+        # unusable portrait (glare, blur) is only found after document processing and the selfie,
+        # and the person is sent back to the document minutes later.
+        try:
+            portrait = face_engine.assess(portrait_crop(capture.pixels, record.expected_document_type, side),
+                                          source="DOCUMENT_PORTRAIT")
+            if not portrait.accepted or portrait.face_count != 1:
+                reasons, instructions = ["DOCUMENT_PORTRAIT_UNUSABLE"], ["RECAPTURE_DOCUMENT_WITH_CLEAR_PORTRAIT"]
+        except Exception:  # noqa: BLE001 - advisory: an engine problem leaves the decision to the selfie step
+            pass
     accepted = not reasons
     height, width = capture.pixels.shape[:2]
     db.add(DocumentCheck(organization_id=record.organization_id, session_id=record.id, document_id=document.id,

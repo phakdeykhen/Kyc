@@ -141,6 +141,27 @@ class CaptureAPITests(CaptureAPICase):
             rows = db.scalars(sa.select(DocumentImage)).all()
         self.assertEqual(len(rows), 1)
 
+    async def test_unusable_card_portrait_is_refused_at_upload(self):
+        # The selfie step would only find this after document processing; the front upload refuses it now.
+        from tests.test_biometrics_api import InjectedFaceEngine
+        face = InjectedFaceEngine()
+        self.app.state.face_engine = face
+        session_id = await self.create()
+        face.reference_faces = 0
+        code, body, _ = await self.upload(session_id, GOOD, "front")
+        self.assertEqual(code, 200, body)
+        self.assertEqual(body["capture_status"], "RECAPTURE")
+        self.assertEqual(body["reason_codes"], ["DOCUMENT_PORTRAIT_UNUSABLE"])
+        self.assertEqual(body["instructions"], ["RECAPTURE_DOCUMENT_WITH_CLEAR_PORTRAIT"])
+        self.assertEqual(self.stored_files(), [])
+        face.reference_faces = 1
+        code, body, _ = await self.upload(session_id, GOOD, "front")
+        self.assertEqual(body["capture_status"], "ACCEPTED", body)
+        calls = len(face.calls)
+        code, body, _ = await self.upload(session_id, GOOD_BACK, "back")  # no portrait on the back: not checked
+        self.assertEqual(body["capture_status"], "ACCEPTED", body)
+        self.assertEqual(len(face.calls), calls)
+
     async def test_same_image_cannot_satisfy_both_sides(self):
         session_id = await self.create()
         await self.upload(session_id, GOOD, "front")
