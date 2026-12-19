@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import '../api/api_error.dart';
 import '../theme.dart';
 import 'camera_pane.dart';
+import 'face_scan_ring.dart';
 
 /// Advice for the instruction codes the capture API returns.
 const instructionText = {
@@ -188,21 +189,41 @@ class _PhotoStepState extends State<PhotoStep> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(widget.title, style: text.headlineSmall),
+        Text(widget.title, textAlign: widget.selfie ? TextAlign.center : TextAlign.start,
+            style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
-        Text(widget.hint, style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
+        Text(widget.hint, textAlign: widget.selfie ? TextAlign.center : TextAlign.start,
+            style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
         const SizedBox(height: 14),
         Expanded(
-          child: CameraPane(
-            key: _camera,
-            lens: widget.selfie ? CameraLensDirection.front : CameraLensDirection.back,
-            preset: widget.selfie ? ResolutionPreset.high : ResolutionPreset.veryHigh,
-            shape: widget.selfie ? FrameShape.oval : (widget.passport ? FrameShape.passport : FrameShape.card),
-            ringColor: _accepted || _ready ? const Color(0xFF34A853) : null,
-            overlay: _accepted
-                ? const Center(child: CircleAvatar(radius: 36, backgroundColor: Color(0xFF34A853), child: Icon(Icons.check, color: Colors.white, size: 44)))
-                : null,
-          ),
+          child: widget.selfie
+              // The selfie uses the same round camera and tick ring as the face scan.
+              ? FaceScanRing(
+                  camera: CameraPane(key: _camera, lens: CameraLensDirection.front, preset: ResolutionPreset.high, shape: FrameShape.none),
+                  scanning: !_busy && !_accepted,
+                  complete: _accepted,
+                  feedback: _accepted ? ScanFeedback.confirmed : ScanFeedback.active,
+                  center: _busy && !_accepted
+                      ? Container(
+                          width: 64,
+                          height: 64,
+                          padding: const EdgeInsets.all(18),
+                          decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xB3FFFFFF)),
+                          child: const CircularProgressIndicator(strokeWidth: 3),
+                        )
+                      : null,
+                )
+              : CameraPane(
+                  key: _camera,
+                  lens: CameraLensDirection.back,
+                  preset: ResolutionPreset.veryHigh,
+                  shape: widget.passport ? FrameShape.passport : FrameShape.card,
+                  ringColor: _accepted || _ready ? const Color(0xFF34A853) : null,
+                  overlay: _accepted
+                      ? const Center(
+                          child: CircleAvatar(radius: 36, backgroundColor: Color(0xFF34A853), child: Icon(Icons.check, color: Colors.white, size: 44)))
+                      : null,
+                ),
         ),
         const SizedBox(height: 12),
         if (!_busy && !_accepted && _live != null)

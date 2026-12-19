@@ -8,10 +8,10 @@ import 'package:flutter/material.dart';
 enum ScanFeedback { active, hold, confirmed, correction }
 
 const _ticks = 72;
-const _idle = Color(0x59FFFFFF); // white 35 %
-const _aligned = Color(0xB3FFFFFF); // white 70 %
-const _blue = Color(0xFF60A5FA);
-const _green = Color(0xFF4ADE80);
+const _idle = Color(0xFFCBD5E1);
+const _aligned = Color(0xFF64748B);
+const _blue = Color(0xFF0A84FF);
+const _green = Color(0xFF22C55E);
 const _arc = Color(0xFF38BDF8);
 
 class FaceScanRing extends StatefulWidget {
@@ -88,15 +88,14 @@ class _FaceScanRingState extends State<FaceScanRing> with SingleTickerProviderSt
   Widget build(BuildContext context) {
     final still = MediaQuery.of(context).disableAnimations;
     final confirmed = widget.complete || widget.feedback == ScanFeedback.confirmed;
-    final showBadge = widget.cue != null || confirmed || widget.feedback == ScanFeedback.correction;
     return LayoutBuilder(builder: (context, box) {
-      const badge = 54.0, gap = 12.0;
-      final size = math.min(box.maxWidth - badge - gap, box.maxHeight.isFinite ? box.maxHeight : double.infinity).clamp(80.0, 408.0);
-      return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        SizedBox(
+      final size = math.min(box.maxWidth, box.maxHeight.isFinite ? box.maxHeight : double.infinity).clamp(80.0, 408.0);
+      // The circle is centred. The arcs over the face show which way to move; there is no arrow.
+      return Center(
+        child: SizedBox(
           width: size,
           height: size,
-          child: Stack(children: [
+          child: Stack(clipBehavior: Clip.none, children: [
             Positioned.fill(
               child: TweenAnimationBuilder<double>(
                 tween: Tween(end: widget.progress.clamp(0, 1)),
@@ -122,7 +121,7 @@ class _FaceScanRingState extends State<FaceScanRing> with SingleTickerProviderSt
               height: size * .78,
               child: ClipOval(
                 child: ColoredBox(
-                  color: const Color(0xFF111827),
+                  color: const Color(0xFFE2E8F0),
                   child: Stack(fit: StackFit.expand, children: [
                     widget.camera,
                     if (widget.running && !widget.complete)
@@ -150,15 +149,7 @@ class _FaceScanRingState extends State<FaceScanRing> with SingleTickerProviderSt
             ),
           ]),
         ),
-        const SizedBox(width: gap),
-        SizedBox(
-          width: badge,
-          height: badge,
-          child: showBadge
-              ? _CueBadge(cue: widget.cue, confirmed: confirmed, correction: widget.feedback == ScanFeedback.correction, loop: _loop)
-              : null,
-        ),
-      ]);
+      );
     });
   }
 }
@@ -245,8 +236,10 @@ class _ScanLinePainter extends CustomPainter {
   bool shouldRepaint(_ScanLinePainter old) => old.t != t;
 }
 
-/// Two glowing arcs over the face, like a globe's meridian and parallel. With no cue they drift
-/// gently; with a cue they lean towards it, further as the movement progresses.
+/// Face ID–style guide over the face, in place of an arrow. With a cue, a fan of thin glowing
+/// lines opens on that side (a meridian for left/right, a parallel for up/down); a light wave runs
+/// outward along it, and the further the head has moved, the more lines are lit. With no cue,
+/// both arcs breathe gently.
 class _ArcsPainter extends CustomPainter {
   _ArcsPainter({required this.cue, required this.lean, required this.phase, required this.confirmed});
   final String? cue;
@@ -254,91 +247,63 @@ class _ArcsPainter extends CustomPainter {
   final double phase;
   final bool confirmed;
 
+  static const _lines = 16;
+
   @override
   void paint(Canvas canvas, Size size) {
     final r = size.width / 2;
     final c = size.center(Offset.zero);
-    final drift = math.sin(phase * 2 * math.pi);
+    final color = confirmed ? _green : _arc;
     final horizontal = cue == 'TURN_LEFT' || cue == 'TURN_RIGHT';
     final vertical = cue == 'LOOK_UP' || cue == 'LOOK_DOWN';
-    final color = confirmed ? _green : _arc;
 
-    // Meridian: a vertical half-ellipse. Leaning left or right narrows it towards that side.
-    final meridianSide = cue == 'TURN_LEFT' ? -1.0 : 1.0;
-    final meridianWidth = horizontal ? r * (.95 - .8 * lean) : r * (.35 + .12 * drift);
-    final meridian = Rect.fromCenter(center: c, width: meridianWidth * 2, height: r * 1.9);
-    _glowArc(canvas, meridian, meridianSide > 0 ? -math.pi / 2 : math.pi / 2, math.pi, color,
-        trail: horizontal ? Offset(-meridianSide * r * .03, 0) : Offset.zero, emphasis: horizontal ? .6 + .4 * lean : .55);
+    if (!horizontal && !vertical) {
+      final drift = math.sin(phase * 2 * math.pi);
+      _line(canvas, Rect.fromCenter(center: c, width: r * (.7 + .2 * drift), height: r * 1.9), 0, 2 * math.pi, color, .55, glow: true);
+      _line(canvas, Rect.fromCenter(center: c, width: r * 1.9, height: r * (.62 - .18 * drift)), 0, 2 * math.pi, color, .55, glow: true);
+      return;
+    }
 
-    // Parallel: a horizontal half-ellipse. Leaning up or down flattens it towards that side.
-    final parallelSide = cue == 'LOOK_DOWN' ? 1.0 : -1.0;
-    final parallelHeight = vertical ? r * (.95 - .8 * lean) : r * (.32 + .1 * drift);
-    final parallel = Rect.fromCenter(center: c, width: r * 1.9, height: parallelHeight * 2);
-    _glowArc(canvas, parallel, parallelSide < 0 ? math.pi : 0, math.pi, color,
-        trail: vertical ? Offset(0, -parallelSide * r * .03) : Offset(0, r * .025), emphasis: vertical ? .6 + .4 * lean : .55);
+    // A quiet cross line, so the guide still reads as a sphere.
+    if (horizontal) {
+      _line(canvas, Rect.fromCenter(center: c, width: r * 1.9, height: r * .5), 0, 2 * math.pi, color, .28);
+    } else {
+      _line(canvas, Rect.fromCenter(center: c, width: r * .5, height: r * 1.9), 0, 2 * math.pi, color, .28);
+    }
+
+    // Which half to draw, how far the lit part of the fan reaches, and the outward pulse.
+    final start = switch (cue) { 'TURN_RIGHT' => -math.pi / 2, 'TURN_LEFT' => math.pi / 2, 'LOOK_DOWN' => 0.0, _ => math.pi };
+    final reach = .3 + .7 * lean;
+    final wave = (phase * 1.25) % 1.0;
+    for (var k = 0; k < _lines; k++) {
+      final f = k / (_lines - 1);
+      final extent = r * (.10 + .85 * f);
+      final rect = horizontal
+          ? Rect.fromCenter(center: c, width: extent * 2, height: r * 1.9)
+          : Rect.fromCenter(center: c, width: r * 1.9, height: extent * 2);
+      final lit = f <= reach;
+      final lead = lit && f > reach - 1 / (_lines - 1);
+      final pulse = math.exp(-math.pow((f - wave) / .09, 2).toDouble());
+      final alpha = lit ? .22 + .45 * pulse + (lead ? .33 : 0) : .06 + .1 * pulse;
+      _line(canvas, rect, start, math.pi, color, alpha.clamp(0.0, 1.0), width: lit ? 1.6 : 1.2, glow: lead);
+    }
   }
 
-  /// One arc with a soft glow and a few fading echoes behind it, as in the reference scans.
-  void _glowArc(Canvas canvas, Rect rect, double start, double sweep, Color color, {required Offset trail, required double emphasis}) {
-    for (var i = 5; i >= 1; i--) {
-      canvas.drawArc(rect.shift(trail * i.toDouble()), start, sweep, false, Paint()
-        ..color = color.withValues(alpha: .10 * emphasis * (6 - i) / 5)
+  void _line(Canvas canvas, Rect rect, double start, double sweep, Color color, double alpha, {double width = 2, bool glow = false}) {
+    if (glow) {
+      canvas.drawArc(rect, start, sweep, false, Paint()
+        ..color = color.withValues(alpha: alpha * .6)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2);
+        ..strokeWidth = 8
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
     }
     canvas.drawArc(rect, start, sweep, false, Paint()
-      ..color = color.withValues(alpha: .45 * emphasis)
+      ..color = color.withValues(alpha: alpha)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 8
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
-    canvas.drawArc(rect, start, sweep, false, Paint()
-      ..color = color.withValues(alpha: .95 * emphasis + .05)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
+      ..strokeWidth = glow ? 3 : width
       ..strokeCap = StrokeCap.round);
   }
 
   @override
   bool shouldRepaint(_ArcsPainter old) => old.cue != cue || old.lean != lean || old.phase != phase || old.confirmed != confirmed;
-}
-
-class _CueBadge extends StatelessWidget {
-  const _CueBadge({required this.cue, required this.confirmed, required this.correction, required this.loop});
-  final String? cue;
-  final bool confirmed;
-  final bool correction;
-  final Animation<double> loop;
-
-  static const _icons = {
-    'LOOK_UP': Icons.arrow_upward_rounded,
-    'LOOK_DOWN': Icons.arrow_downward_rounded,
-    'TURN_LEFT': Icons.arrow_back_rounded,
-    'TURN_RIGHT': Icons.arrow_forward_rounded,
-  };
-  static const _nudge = {'LOOK_UP': Offset(0, -1), 'LOOK_DOWN': Offset(0, 1), 'TURN_LEFT': Offset(-1, 0), 'TURN_RIGHT': Offset(1, 0)};
-
-  @override
-  Widget build(BuildContext context) {
-    final icon = confirmed ? Icons.check_rounded : _icons[cue] ?? Icons.warning_amber_rounded;
-    final still = MediaQuery.of(context).disableAnimations;
-    return Stack(clipBehavior: Clip.none, children: [
-      AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        decoration: BoxDecoration(shape: BoxShape.circle, color: confirmed ? const Color(0xFF15803D) : const Color(0xFF1D4ED8)),
-        child: Center(
-          child: AnimatedBuilder(
-            animation: loop,
-            builder: (context, child) {
-              final moving = !confirmed && !correction && !still && cue != null;
-              final amount = moving ? 3 * math.sin(loop.value * 2 * math.pi * 1.5) : 0.0;
-              return Transform.translate(offset: (_nudge[cue] ?? Offset.zero) * amount, child: child);
-            },
-            child: Icon(icon, color: Colors.white, size: 32),
-          ),
-        ),
-      ),
-      if (correction && cue != null && !confirmed)
-        const Positioned(right: -2, bottom: -2, child: Icon(Icons.warning_rounded, size: 22, color: Color(0xFFFBBF24))),
-    ]);
-  }
 }

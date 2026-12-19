@@ -100,8 +100,9 @@ class _DocumentArtState extends State<DocumentArt> with TickerProviderStateMixin
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
-        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF2F3B4A), Color(0xFF263140)]),
-        border: Border.all(color: const Color(0xFF3A4655)),
+        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFFFFF), Color(0xFFE8F0FC)]),
+        border: Border.all(color: const Color(0xFFD5E1F2)),
+        boxShadow: const [BoxShadow(color: Color(0x1A0F172A), blurRadius: 24, offset: Offset(0, 10))],
       ),
       child: LayoutBuilder(builder: (context, box) {
         final w = box.maxWidth, h = box.maxHeight;
@@ -112,7 +113,7 @@ class _DocumentArtState extends State<DocumentArt> with TickerProviderStateMixin
             width: w * .26,
             height: h * .58,
             child: Container(
-              decoration: BoxDecoration(color: const Color(0xFF3E4B5C), borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(color: const Color(0xFFDCE6F5), borderRadius: BorderRadius.circular(8)),
               child: const CustomPaint(painter: _PortraitPainter()),
             ),
           ),
@@ -124,7 +125,7 @@ class _DocumentArtState extends State<DocumentArt> with TickerProviderStateMixin
               for (final factor in [1.0, .7, .85, .5]) ...[
                 FractionallySizedBox(
                   widthFactor: factor,
-                  child: Container(height: 7, decoration: BoxDecoration(color: const Color(0xFF45536A), borderRadius: BorderRadius.circular(4))),
+                  child: Container(height: 7, decoration: BoxDecoration(color: const Color(0xFFD3DEEE), borderRadius: BorderRadius.circular(4))),
                 ),
                 const SizedBox(height: 9),
               ],
@@ -162,7 +163,7 @@ class _PortraitPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = const Color(0xFF56657A);
+    final paint = Paint()..color = const Color(0xFFA9BCD8);
     final head = Rect.fromLTWH(size.width * .30, size.height * .18, size.width * .40, size.height * .34);
     canvas.drawOval(head, paint);
     canvas.drawOval(Rect.fromCenter(center: Offset(size.width / 2, size.height * .86), width: size.width * .74, height: size.height * .42), paint);
@@ -244,7 +245,7 @@ class _FaceArtState extends State<FaceArt> with TickerProviderStateMixin, _Loopi
                 child: ClipOval(
                   child: DecoratedBox(
                     decoration: const BoxDecoration(
-                      gradient: RadialGradient(center: Alignment(0, -.2), colors: [Color(0xFF2F3B4A), Color(0xFF222A34)]),
+                      gradient: RadialGradient(center: Alignment(0, -.2), colors: [Color(0xFFFFFFFF), Color(0xFFE3ECFA)]),
                     ),
                     child: Stack(children: [
                       Positioned.fill(
@@ -274,7 +275,7 @@ class _TicksPainter extends CustomPainter {
     for (var i = 0; i < 48; i++) {
       final lit = i % 12 < 4;
       final paint = Paint()
-        ..color = lit ? Sdk.link : const Color(0xFF3A4655)
+        ..color = lit ? Sdk.link : const Color(0xFFCBD5E1)
         ..strokeWidth = 3
         ..strokeCap = StrokeCap.round;
       canvas.save();
@@ -298,13 +299,13 @@ class _HeadPainter extends CustomPainter {
     canvas.save();
     canvas.scale(size.width / 100);
     final paint = Paint()
-      ..color = const Color(0xFF6B7D93)
+      ..color = const Color(0xFF8AA0BF)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.4
       ..strokeCap = StrokeCap.round;
     canvas.drawOval(Rect.fromCenter(center: const Offset(50, 46), width: 40, height: 50), paint);
     final eyes = Paint()
-      ..color = const Color(0xFF6B7D93)
+      ..color = const Color(0xFF8AA0BF)
       ..strokeWidth = 5
       ..strokeCap = StrokeCap.round;
     canvas.drawPoints(PointMode.points, const [Offset(42, 42), Offset(58, 42)], eyes);
@@ -383,7 +384,7 @@ class _ArcPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final rect = (Offset.zero & size).deflate(2);
     final base = Paint()
-      ..color = Sdk.line
+      ..color = const Color(0xFFDDE5F0)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 4;
     canvas.drawOval(rect, base);

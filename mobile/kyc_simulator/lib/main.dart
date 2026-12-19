@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'app_state.dart';
 import 'screens/home_screen.dart';
 import 'screens/connect_screen.dart';
-import 'theme.dart';
+import 'sdk/sdk_style.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,8 +23,10 @@ class KycSimulatorApp extends StatelessWidget {
     return MaterialApp(
       title: 'KYC Simulator',
       debugShowCheckedModeBanner: false,
-      theme: buildTheme(Brightness.light),
-      darkTheme: buildTheme(Brightness.dark),
+      // One white "liquid glass" look across the app, on a soft gradient behind every screen.
+      theme: sdkTheme(),
+      themeMode: ThemeMode.light,
+      builder: (context, child) => GlassBackground(child: child ?? const SizedBox()),
       home: ListenableBuilder(
         listenable: state,
         builder: (context, _) {

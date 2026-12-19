@@ -87,12 +87,12 @@ class _SdkWelcomeState extends State<SdkWelcome> {
           SdkEnter(
             child: Container(
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: Sdk.field, borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(color: Sdk.field, border: Border.all(color: Sdk.rim), borderRadius: BorderRadius.circular(14)),
               child: const Text(
                 'We read your document and, if requested, compare your face with its photo, only to verify your identity for the '
                 'service that sent you. Images are encrypted at rest, face templates are never shared through the API, and everything '
                 'is deleted after the retention period. The service receives the decision and the document details it asked for.',
-                style: TextStyle(fontSize: 14, height: 1.6, color: Color(0xFFC3CAD3)),
+                style: TextStyle(fontSize: 14, height: 1.6, color: Sdk.body),
               ),
             ),
           ),
@@ -125,11 +125,11 @@ class _Field extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(minHeight: 54),
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(color: Sdk.field, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: Sdk.field, border: Border.all(color: Sdk.rim), borderRadius: BorderRadius.circular(14)),
       child: Row(children: [
         leading,
         const SizedBox(width: 12),
-        Expanded(child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 17))),
+        Expanded(child: Text(label, style: const TextStyle(color: Sdk.ink, fontSize: 17))),
         Icon(trailing, color: Sdk.muted, size: 22),
       ]),
     );
@@ -195,7 +195,7 @@ class _Tip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: Sdk.field, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: Sdk.field, border: Border.all(color: Sdk.rim), borderRadius: BorderRadius.circular(14)),
       child: Row(children: [
         Container(
           width: 30,
@@ -301,12 +301,12 @@ class _Check extends StatelessWidget {
           width: 24,
           height: 24,
           decoration: const BoxDecoration(shape: BoxShape.circle, color: Sdk.ok),
-          child: const Icon(Icons.check_rounded, size: 15, color: Color(0xFF0B1A10)),
+          child: const Icon(Icons.check_rounded, size: 15, color: Colors.white),
         ),
       ProgressState.todo => Container(
           width: 24,
           height: 24,
-          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Sdk.line, width: 2)),
+          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0xFFCBD5E1), width: 2)),
         ),
     };
     return Row(children: [

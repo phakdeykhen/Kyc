@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import '../api/api_error.dart';
 import '../api/capture_api.dart';
 import 'camera_pane.dart';
+import '../sdk/sdk_style.dart';
 import 'face_scan_ring.dart';
+import 'no_covering_icons.dart';
 import 'photo_step.dart';
 
 const _stepText = {
@@ -292,9 +294,9 @@ class _LivenessStepState extends State<LivenessStep> {
           ? Container(
               width: 64,
               height: 64,
-              decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xE60F172A)),
+              decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xB3FFFFFF)),
               padding: const EdgeInsets.all(18),
-              child: const CircularProgressIndicator(strokeWidth: 3, color: Colors.white),
+              child: const CircularProgressIndicator(strokeWidth: 3, color: Sdk.accent),
             )
           : null,
     );
@@ -304,24 +306,26 @@ class _LivenessStepState extends State<LivenessStep> {
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Movement check', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: Colors.white)),
+          const Text('Movement check', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: Sdk.ink)),
           const SizedBox(height: 6),
           const Text(
             'Position your face in the circle, then follow each arrow with a slight head movement. '
             'Keep the camera still and your whole face visible. No video is kept.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 15, height: 1.5, color: Color(0xFFA8B1BD)),
+            style: TextStyle(fontSize: 15, height: 1.5, color: Sdk.soft),
           ),
+          const SizedBox(height: 14),
+          const NoCoveringIcons(color: Sdk.accent, labelColor: Sdk.soft, size: 48),
           const SizedBox(height: 12),
           Expanded(child: Center(child: ring)),
           if (_outcome != null) ...[
             const SizedBox(height: 8),
-            Text(_outcome!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFFFDE68A))),
+            Text(_outcome!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Sdk.sandboxText)),
           ],
           for (final tip in _tips)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text('• $tip', textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: Color(0xFFA8B1BD))),
+              child: Text('• $tip', textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: Sdk.soft)),
             ),
           const SizedBox(height: 14),
           FilledButton(onPressed: _run, child: Text(_outcome != null ? 'Try again' : 'Start face scan')),
@@ -331,14 +335,15 @@ class _LivenessStepState extends State<LivenessStep> {
 
     // During the scan: full screen, dark, the ring large, one instruction and a hold bar.
     final tone = switch (_phase) {
-      ScanFeedback.confirmed || ScanFeedback.hold => const Color(0xFF86EFAC),
-      ScanFeedback.correction => const Color(0xFFFDE68A),
-      ScanFeedback.active => const Color(0xFF93C5FD),
+      ScanFeedback.confirmed || ScanFeedback.hold => const Color(0xFF15803D),
+      ScanFeedback.correction => const Color(0xFFB45309),
+      ScanFeedback.active => const Color(0xFF1D4ED8),
     };
     final mark = switch (_phase) { ScanFeedback.confirmed => '✓ ', ScanFeedback.correction => '⚠ ', _ => '' };
     return Material(
-      color: const Color(0xFF0F172A),
+      color: Colors.transparent,
       child: SafeArea(
+        top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -347,11 +352,11 @@ class _LivenessStepState extends State<LivenessStep> {
               child: Row(children: [
                 TextButton(
                   onPressed: checking || complete ? null : () => setState(() => _cancel = true),
-                  child: const Text('Cancel', style: TextStyle(color: Color(0xFFBFDBFE), fontSize: 15)),
+                  child: const Text('Cancel', style: TextStyle(color: Sdk.accent, fontSize: 15, fontWeight: FontWeight.w600)),
                 ),
                 Expanded(
                   child: Text(_moves > 0 ? '$_confirmedMoves of $_moves done' : 'Positioning',
-                      textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 14)),
+                      textAlign: TextAlign.center, style: const TextStyle(color: Sdk.soft, fontSize: 14, fontWeight: FontWeight.w500)),
                 ),
                 const SizedBox(width: 72),
               ]),
@@ -363,7 +368,7 @@ class _LivenessStepState extends State<LivenessStep> {
               liveRegion: true,
               child: Column(children: [
                 Text(_title, textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 22, height: 1.3, fontWeight: FontWeight.w600, color: Colors.white)),
+                    style: const TextStyle(fontSize: 22, height: 1.3, fontWeight: FontWeight.w600, color: Sdk.ink)),
                 const SizedBox(height: 8),
                 Text('$mark$_coach', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.5, color: tone)),
               ]),
@@ -384,8 +389,8 @@ class _LivenessStepState extends State<LivenessStep> {
                             builder: (context, value, _) => LinearProgressIndicator(
                               value: value,
                               minHeight: 8,
-                              backgroundColor: const Color(0xFF475569),
-                              color: _phase == ScanFeedback.confirmed ? const Color(0xFF4ADE80) : const Color(0xFF60A5FA),
+                              backgroundColor: const Color(0xFFE2E8F0),
+                              color: _phase == ScanFeedback.confirmed ? const Color(0xFF22C55E) : Sdk.accent,
                             ),
                           ),
                         ),

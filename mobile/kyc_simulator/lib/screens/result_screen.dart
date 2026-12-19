@@ -160,9 +160,9 @@ class _Section extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-      decoration: BoxDecoration(color: Sdk.field, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: Sdk.field, border: Border.all(color: Sdk.rim), borderRadius: BorderRadius.circular(16)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.white)),
+        Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Sdk.ink)),
         const SizedBox(height: 10),
         ...rows,
       ]),
@@ -176,18 +176,33 @@ class _Row extends StatelessWidget {
   final String? value;
   final String? chip;
 
+  static const _labelStyle = TextStyle(fontSize: 14, color: Sdk.soft);
+  static const _valueStyle = TextStyle(fontSize: 14, height: 1.45, fontWeight: FontWeight.w600, color: Sdk.ink);
+
   @override
   Widget build(BuildContext context) {
+    final text = value;
+    // Long values (an address, a place of birth) get their own full-width line under the label,
+    // instead of wrapping into a narrow right-hand column.
+    if (chip == null && text != null && text.characters.length > 18) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: _labelStyle),
+          const SizedBox(height: 3),
+          Text(text, style: _valueStyle),
+        ]),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Row(children: [
-        Expanded(child: Text(label, style: const TextStyle(fontSize: 14, color: Sdk.body))),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: Text(label, style: _labelStyle)),
+        const SizedBox(width: 12),
         if (chip != null)
           StatusChip(chip!)
-        else if (value != null)
-          Flexible(
-            child: Text(value!, textAlign: TextAlign.end, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white)),
-          ),
+        else if (text != null)
+          Flexible(child: Text(text, textAlign: TextAlign.end, style: _valueStyle)),
       ]),
     );
   }

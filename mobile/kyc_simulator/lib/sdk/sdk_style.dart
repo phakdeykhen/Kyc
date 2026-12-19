@@ -1,74 +1,176 @@
-import 'dart:ui' show PlatformDispatcher;
+import 'dart:ui' show ImageFilter, PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 
-/// The hosted-SDK look of the web verification page (Frontend/src/pages/verify/sdk/sdk.css):
-/// slate panels, one accent colour, full-width rounded buttons.
+/// The app's look: white "liquid glass" — frosted translucent panels over a soft light gradient,
+/// one blue accent, dark ink text. The layout follows the web's hosted SDK (sdk.css).
 class Sdk {
-  static const accent = Color(0xFF2B86E0);
-  static const page = Color(0xFF171B21);
-  static const panel = Color(0xFF1D2229);
-  static const sheet = Color(0xFF232931);
-  static const line = Color(0xFF2F3640);
-  static const field = Color(0xFF2B323B);
-  static const muted = Color(0xFF8B95A3);
-  static const soft = Color(0xFFA8B1BD);
-  static const body = Color(0xFFD4DAE1);
-  static const label = Color(0xFFE5E9EE);
-  static const faint = Color(0xFF6B7480);
-  static const link = Color(0xFF4EA1F3);
-  static const tipIcon = Color(0xFF6DB3F8);
-  static const ok = Color(0xFF22C55E);
-  static const warn = Color(0xFFF59E0B);
-  static const errorText = Color(0xFFFCA5A5);
-  static const sandboxText = Color(0xFFFCD34D);
+  static const accent = Color(0xFF0A84FF);
+  static const page = Color(0xFFF2F5FB);
+  static const panel = Color(0x8CFFFFFF); // glass, 55 %
+  static const sheet = Color(0xB3FFFFFF); // glass, 70 %
+  static const line = Color(0x1A0F172A); // hairline
+  static const rim = Color(0xCCFFFFFF); // the bright glass edge
+  static const field = Color(0x99FFFFFF);
+  static const ink = Color(0xFF0F172A);
+  static const muted = Color(0xFF64748B);
+  static const soft = Color(0xFF475569);
+  static const body = Color(0xFF334155);
+  static const label = Color(0xFF1E293B);
+  static const faint = Color(0xFF94A3B8);
+  static const link = Color(0xFF0A84FF);
+  static const tipIcon = Color(0xFF0A84FF);
+  static const ok = Color(0xFF16A34A);
+  static const warn = Color(0xFFD97706);
+  static const errorText = Color(0xFFB91C1C);
+  static const sandboxText = Color(0xFFB45309);
   static const camera = Color(0xFF0D1117);
 
-  static const h1 = TextStyle(fontSize: 26, height: 1.2, fontWeight: FontWeight.w700, color: Colors.white, letterSpacing: -0.4);
+  static const h1 = TextStyle(fontSize: 26, height: 1.2, fontWeight: FontWeight.w700, color: ink, letterSpacing: -0.4);
   static const lead = TextStyle(fontSize: 15, height: 1.55, color: soft);
 }
 
-/// A dark Material theme in the SDK colours, so the camera steps and dialogs match the sheet.
+/// The soft background the glass sits on: white with faint blue and lilac light.
+class GlassBackground extends StatelessWidget {
+  const GlassBackground({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFEAF2FF), Color(0xFFF8FAFF), Color(0xFFF1EEFF)],
+        ),
+      ),
+      child: Stack(children: [
+        const Positioned(top: -120, left: -80, child: _Glow(color: Color(0x4D7DB7FF), size: 320)),
+        const Positioned(bottom: -140, right: -100, child: _Glow(color: Color(0x40B9A6FF), size: 360)),
+        Positioned.fill(child: child),
+      ]),
+    );
+  }
+}
+
+class _Glow extends StatelessWidget {
+  const _Glow({required this.color, required this.size});
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [color, color.withValues(alpha: 0)])),
+        ),
+      );
+}
+
+/// A frosted glass panel: blurs what is behind it, a translucent white fill, a bright rim and a
+/// soft shadow.
+class Glass extends StatelessWidget {
+  const Glass({super.key, required this.child, this.radius = const BorderRadius.all(Radius.circular(24)), this.fill = Sdk.sheet,
+      this.blur = 24, this.padding, this.shadow = true});
+  final Widget child;
+  final BorderRadius radius;
+  final Color fill;
+  final double blur;
+  final EdgeInsetsGeometry? padding;
+  final bool shadow;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: shadow ? const [BoxShadow(color: Color(0x140F172A), blurRadius: 30, offset: Offset(0, 12))] : null,
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+          child: Container(
+            padding: padding,
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [fill, Color.lerp(fill, const Color(0x00FFFFFF), .35)!],
+              ),
+              border: Border.all(color: Sdk.rim, width: 1),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A light Material theme in the glass colours, used across the whole app.
 ThemeData sdkTheme() {
-  final scheme = ColorScheme.fromSeed(seedColor: Sdk.accent, brightness: Brightness.dark).copyWith(
+  final scheme = ColorScheme.fromSeed(seedColor: Sdk.accent, brightness: Brightness.light).copyWith(
     primary: Sdk.accent,
     onPrimary: Colors.white,
-    surface: Sdk.sheet,
-    onSurface: const Color(0xFFE8ECF1),
+    surface: Colors.white,
+    onSurface: Sdk.ink,
     onSurfaceVariant: Sdk.soft,
-    outline: Sdk.muted,
-    outlineVariant: Sdk.line,
-    surfaceContainerHighest: Sdk.field,
+    outline: Sdk.faint,
+    outlineVariant: const Color(0xFFE2E8F0),
+    surfaceContainerHighest: const Color(0xFFF1F5F9),
+    primaryContainer: const Color(0xFFE0EDFF),
+    onPrimaryContainer: const Color(0xFF0B3B8C),
     error: Sdk.errorText,
   );
-  final button = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+  final button = RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
   return ThemeData(
     useMaterial3: true,
-    brightness: Brightness.dark,
+    brightness: Brightness.light,
     colorScheme: scheme,
-    scaffoldBackgroundColor: Sdk.page,
-    textTheme: ThemeData(brightness: Brightness.dark).textTheme.apply(bodyColor: const Color(0xFFE8ECF1), displayColor: Colors.white),
+    scaffoldBackgroundColor: Colors.transparent,
+    textTheme: ThemeData(brightness: Brightness.light).textTheme.apply(bodyColor: Sdk.ink, displayColor: Sdk.ink),
+    appBarTheme: const AppBarTheme(backgroundColor: Colors.transparent, surfaceTintColor: Colors.transparent, foregroundColor: Sdk.ink,
+        elevation: 0, scrolledUnderElevation: 0),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: const Color(0xB3FFFFFF),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: const BorderSide(color: Sdk.rim)),
+      margin: EdgeInsets.zero,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: const Color(0x99FFFFFF),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+    ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: Sdk.accent,
         foregroundColor: Colors.white,
-        disabledBackgroundColor: Sdk.accent.withValues(alpha: .55),
-        disabledForegroundColor: Colors.white70,
+        disabledBackgroundColor: Sdk.accent.withValues(alpha: .45),
+        disabledForegroundColor: Colors.white,
         minimumSize: const Size.fromHeight(54),
         shape: button,
-        textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w500),
+        elevation: 0,
+        textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: Sdk.soft,
-        side: const BorderSide(color: Sdk.line),
+        foregroundColor: Sdk.ink,
+        backgroundColor: const Color(0x99FFFFFF),
+        side: const BorderSide(color: Sdk.rim),
         minimumSize: const Size.fromHeight(54),
         shape: button,
       ),
     ),
     iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(foregroundColor: Sdk.soft)),
-    dialogTheme: const DialogThemeData(backgroundColor: Sdk.sheet),
+    dialogTheme: const DialogThemeData(backgroundColor: Color(0xF2FFFFFF)),
+    popupMenuTheme: const PopupMenuThemeData(color: Color(0xF2FFFFFF)),
   );
 }
 

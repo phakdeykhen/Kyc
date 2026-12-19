@@ -28,14 +28,15 @@ class SdkShell extends StatelessWidget {
           final t = SdkText.of(lang);
           return Scaffold(
             backgroundColor: Sdk.page,
-            body: SafeArea(
+            body: GlassBackground(child: SafeArea(
               child: Column(children: [
                 _Header(name: name, secured: t.secured, sandbox: sandbox ? t.sandbox : null, onClose: onClose),
                 Expanded(
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 8),
-                    clipBehavior: Clip.antiAlias,
-                    decoration: BoxDecoration(color: Sdk.panel, borderRadius: BorderRadius.circular(20)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Glass(
+                    fill: Sdk.panel,
+                    radius: BorderRadius.circular(28),
                     child: Column(children: [
                       Padding(
                         padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
@@ -51,22 +52,16 @@ class SdkShell extends StatelessWidget {
                         ]),
                       ),
                       Expanded(
-                        child: Container(
-                          width: double.infinity,
-                          clipBehavior: Clip.antiAlias,
-                          decoration: const BoxDecoration(
-                            color: Sdk.sheet,
-                            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-                            border: Border(
-                              top: BorderSide(color: Sdk.line),
-                              left: BorderSide(color: Sdk.line),
-                              right: BorderSide(color: Sdk.line),
-                            ),
-                          ),
-                          child: SdkLangScope(lang: lang, child: child),
+                        child: Glass(
+                          fill: Sdk.sheet,
+                          blur: 0,
+                          shadow: false,
+                          radius: const BorderRadius.vertical(top: Radius.circular(24), bottom: Radius.circular(28)),
+                          child: SizedBox(width: double.infinity, child: SdkLangScope(lang: lang, child: child)),
                         ),
                       ),
                     ]),
+                  ),
                   ),
                 ),
                 const Padding(
@@ -78,7 +73,7 @@ class SdkShell extends StatelessWidget {
                   ]),
                 ),
               ]),
-            ),
+            )),
           );
         },
       ),
@@ -110,7 +105,7 @@ class _Header extends StatelessWidget {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 15)),
+                style: const TextStyle(color: Sdk.ink, fontWeight: FontWeight.w600, fontSize: 15)),
             Row(children: [
               const Icon(Icons.lock, size: 11, color: Sdk.muted),
               const SizedBox(width: 4),
@@ -121,7 +116,7 @@ class _Header extends StatelessWidget {
         if (sandbox != null)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-            decoration: BoxDecoration(color: const Color(0xFFFBBF24).withValues(alpha: .15), borderRadius: BorderRadius.circular(99)),
+            decoration: BoxDecoration(color: const Color(0xFFFBBF24).withValues(alpha: .22), borderRadius: BorderRadius.circular(99)),
             child: Text(sandbox!, style: const TextStyle(color: Sdk.sandboxText, fontSize: 11, fontWeight: FontWeight.w500)),
           ),
         if (onClose != null)
@@ -166,7 +161,7 @@ class _Segment extends StatelessWidget {
       child: SizedBox(
         height: 4,
         child: Stack(fit: StackFit.expand, children: [
-          const ColoredBox(color: Sdk.line),
+          const ColoredBox(color: Color(0x260F172A)),
           TweenAnimationBuilder<double>(
             tween: Tween(end: fill),
             duration: const Duration(milliseconds: 500),
@@ -198,7 +193,7 @@ class _LangButton extends StatelessWidget {
         child: Container(
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(border: Border.all(color: Sdk.line), borderRadius: BorderRadius.circular(99)),
+          decoration: BoxDecoration(color: Sdk.field, border: Border.all(color: Sdk.rim), borderRadius: BorderRadius.circular(99)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.language, size: 18, color: Sdk.soft),
             const SizedBox(width: 8),
@@ -311,7 +306,7 @@ class SdkError extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(color: Colors.red.withValues(alpha: .1), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: const Color(0xFFFEE2E2).withValues(alpha: .85), borderRadius: BorderRadius.circular(14)),
       child: Row(children: [
         Expanded(child: Text(message, style: const TextStyle(color: Sdk.errorText, fontSize: 14))),
         if (onRetry != null)

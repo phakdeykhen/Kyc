@@ -3,38 +3,6 @@ import 'package:flutter/material.dart';
 const brandGreen = Color(0xFF7AC143);
 const brandBlue = Color(0xFF0B57D0);
 
-ThemeData buildTheme(Brightness brightness) {
-  final scheme = ColorScheme.fromSeed(seedColor: brandBlue, brightness: brightness);
-  final dark = brightness == Brightness.dark;
-  return ThemeData(
-    useMaterial3: true,
-    colorScheme: scheme,
-    scaffoldBackgroundColor: dark ? const Color(0xFF131314) : const Color(0xFFF8FAFD),
-    appBarTheme: AppBarTheme(
-      backgroundColor: dark ? const Color(0xFF131314) : const Color(0xFFF8FAFD),
-      surfaceTintColor: Colors.transparent,
-      centerTitle: false,
-    ),
-    cardTheme: CardThemeData(
-      elevation: 0,
-      color: dark ? const Color(0xFF1E1F20) : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      margin: EdgeInsets.zero,
-    ),
-    inputDecorationTheme: InputDecorationTheme(
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-      filled: false,
-    ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: const StadiumBorder(),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-    ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: const StadiumBorder()),
-    ),
-  );
-}
-
 /// The KYC badge: a green tick hexagon-ish mark beside the "KYC" word.
 class KycBadge extends StatelessWidget {
   const KycBadge({super.key, this.height = 36});
