@@ -154,8 +154,10 @@ def vote_field(name: str, candidates: list[tuple[str, str, float]], region: Box)
 def _strip_label(text: str) -> str:
     """Drop label debris before a colon near the start, then everything that is not Khmer text."""
     colon = card_rows.COLON.search(text)
-    # The longest printed label (ថ្ងៃខែឆ្នាំកំណើត) is 16 characters; a later colon belongs to the value.
-    if colon and colon.start() <= min(18, len(text) * 0.6):
+    # The longest printed label (ថ្ងៃខែឆ្នាំកំណើត) is 16 characters, but a misread label gains spaces and
+    # stray marks (a real card gave "ស្មូ ស យុ កែន្លែងតំណើន:" for ទីកន្លែងកំណើត:). A colon in the last 40%
+    # of the text belongs to the value.
+    if colon and colon.start() <= min(30, len(text) * 0.6):
         text = text[colon.end():]
     text = re.sub(r"[^\u1780-\u17ff\u19e0-\u19ff0-9/ .,\-]", " ", text)
     return khmer.clean(text).strip(" .,-/")

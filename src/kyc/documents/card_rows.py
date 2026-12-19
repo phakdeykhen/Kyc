@@ -24,6 +24,7 @@ LOOSE_DATE = re.compile(r"[0-9០-៩]{1,2}\D{0,2}[0-9០-៩]{2}\D{0,2}[0-9០-
 UNTIL_CUE = re.compile(r"ដល់|ថ្ងៃ\s")
 BIRTH_ROW_CUE = re.compile(r"ប្រុស|ស្រី|ស\.ម|កំពស់|ភេទ")
 LATIN_ROW = re.compile(r"[A-Z]{2,}[ .]+[A-Z]{3,}")
+KHMER_LETTER = re.compile(r"[\u1780-\u17b3]")
 COLON = re.compile(r"[:ៈ៖]")
 MAX_ADDRESS_ROWS = 3
 
@@ -201,7 +202,17 @@ def value_start(row: Row, default: float) -> float:
         match = COLON.search(word.text)
         if match and 0.28 <= word.bbox[2] <= 0.52:
             fraction = (match.end()) / max(1, len(word.text))
-            return word.bbox[0] + (word.bbox[2] - word.bbox[0]) * fraction
+            start = word.bbox[0] + (word.bbox[2] - word.bbox[0]) * fraction
+            # OCR passes disagree on word boxes: a label box can reach over the first value word (a real card
+            # put "ចាន់" at 0.41-0.46 under a label box ending at 0.45, and the surname was lost). A Khmer word
+            # straddling the start, in the label's right half, begins the value; label debris before the colon
+            # is dropped from the reading anyway.
+            middle = word.bbox[0] + (word.bbox[2] - word.bbox[0]) * 0.5
+            for other in row.words:
+                if other is not word and not COLON.search(other.text) and len(KHMER_LETTER.findall(other.text)) >= 2 \
+                        and middle <= other.bbox[0] < start < other.bbox[2]:
+                    start = other.bbox[0] - 0.008  # word boxes are tight: keep the first glyph whole
+            return start
     return default
 
 
@@ -215,6 +226,13 @@ def assign_rows(rows: list[Row]) -> dict[str, list[Row]]:
     validity = max((i for i, row in enumerate(rows)
                     if row.dates() >= 2 or (row.dates() >= 1 and UNTIL_CUE.search(row.text))), default=None)
     if validity is None:
+        # The second date and "ដល់ថ្ងៃ" can both be misread (a real card gave "១៨.០១.២០២៣ ដ ii"). The validity
+        # row is then the last dated row at least three rows below the birth row (place, address, address).
+        first_birth = next((i for i, row in enumerate(rows)
+                            if row.top > 0.1 and (BIRTH_ROW_CUE.search(row.text) or row.dates() == 1)), None)
+        if first_birth is not None:
+            validity = max((i for i in range(first_birth + 3, len(rows)) if rows[i].dates() >= 1), default=None)
+    if validity is None:
         return {}
     birth = next((i for i, row in enumerate(rows[:validity])
                   if row.top > 0.1 and (BIRTH_ROW_CUE.search(row.text) or row.dates() == 1)), None)
@@ -222,7 +240,9 @@ def assign_rows(rows: list[Row]) -> dict[str, list[Row]]:
         return {}
     # The Latin name is printed on its own row between the Khmer name and the birth row.
     name = birth - 2
-    if _number_row(rows[name]) and not LATIN_ROW.search(rows[birth - 1].text):
+    above = rows[birth - 1].text
+    # Security-pattern noise can read as Latin ("MER MBER"); a row with Khmer text is the Khmer name row.
+    if _number_row(rows[name]) and (not LATIN_ROW.search(above) or len(KHMER_LETTER.findall(above)) >= 6):
         name = birth - 1  # the Latin row merged into a neighbour
     if _number_row(rows[name]):
         return {}

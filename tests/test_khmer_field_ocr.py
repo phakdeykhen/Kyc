@@ -123,6 +123,9 @@ class VoteTests(unittest.TestCase):
     def test_label_debris_before_an_early_colon_is_dropped(self):
         self.assertEqual(_strip_label("ទីកន្លែងកំណើត់ៈ ឃុំតំបែរ ស្រុកតំបែរ"), "ឃុំតំបែរ ស្រុកតំបែរ")
         self.assertEqual(_strip_label("ANE: ផ្ទះ១០៩ ផ្លូវ/ក្រុម១"), "ផ្ទះ១០៩ ផ្លូវ/ក្រុម១")
+        # A misread label with stray marks is longer than any printed label (real card, place of birth).
+        self.assertEqual(_strip_label("ស្មូ ស យុ កែន្លែងតំណើន: សង្កាត់បឹងកក់ទី ២ ខណ្ឌទួលគោក ភ្នំពេញ"),
+                         "សង្កាត់បឹងកក់ទី ២ ខណ្ឌទួលគោក ភ្នំពេញ")
         # A colon late in the text is not a label separator.
         self.assertEqual(_strip_label("ប្រជ្រុយចំ ១ ស.ម មុខលើចុង:"), "ប្រជ្រុយចំ ១ ស.ម មុខលើចុង")
 
@@ -153,6 +156,21 @@ class CardRowTests(unittest.TestCase):
         rows[2] = row(.16, "%. , ស40៩ ‘58:", ink=.061)
         self.assertIs(card_rows.assign_rows(rows)["full_name_local"][0], rows[1])
 
+    def test_a_misread_validity_row_is_still_found_below_the_address(self):
+        # A real card: the second date and "ដល់ថ្ងៃ" were both misread, leaving one date on the row.
+        rows = self.card()
+        rows[7] = row(.49, "សុពលភាព: ២០.១០.២០១៧ ដ ii រ")
+        assigned = card_rows.assign_rows(rows)
+        self.assertIs(assigned["validity"][0], rows[7])
+        self.assertEqual(assigned["address"], rows[5:7])
+
+    def test_pattern_noise_read_as_latin_does_not_hide_the_khmer_name_row(self):
+        # The Latin name merged into the birth row, and guilloche noise on the Khmer name row read as "MER MBER".
+        rows = self.card()
+        del rows[2]
+        rows[1] = row(.08, "គោត្តនាមនិងនាម: ចាន់ MER MBER.")
+        self.assertIs(card_rows.assign_rows(rows)["full_name_local"][0], rows[1])
+
     def test_no_assignment_without_validity_and_birth_anchors(self):
         rows = self.card()
         rows[7] = row(.49, "ពពព")
@@ -165,6 +183,17 @@ class CardRowTests(unittest.TestCase):
         self.assertAlmostEqual(card_rows.value_start(item, .33), .35)
         item.words = []
         self.assertEqual(card_rows.value_start(item, .33), .33)
+
+    def test_a_label_box_overlapping_the_first_value_word_does_not_cut_it(self):
+        # OCR passes disagree: the label box reaches 0.451, but the surname "ចាន់" is at 0.406-0.458.
+        label = OCRWord(text="គោត្តនាមនិងនាម:", confidence=.5, bbox=(.24, .12, .451, .19))
+        surname = OCRWord(text="ចាន់", confidence=.5, bbox=(.406, .11, .458, .2))
+        noise = OCRWord(text="=e", confidence=.5, bbox=(.391, .11, .451, .23))
+        item = card_rows.Row(top=.1, bottom=.2, left=.24, right=.7, ink_height=.06, words=[label, noise, surname])
+        self.assertAlmostEqual(card_rows.value_start(item, .40), .398)
+        # A value word after the colon leaves the start alone.
+        item.words = [label, OCRWord(text="ចាន់", confidence=.5, bbox=(.46, .11, .5, .2))]
+        self.assertAlmostEqual(card_rows.value_start(item, .40), .451)
 
     def test_segmentation_separates_rows_and_ignores_thin_pattern_lines(self):
         pixels = np.full((400, 800, 3), 210, np.uint8)
