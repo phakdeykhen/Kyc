@@ -14,7 +14,7 @@ UNVERIFIED_REASONS = ("FACE_EYE_VISIBILITY_UNVERIFIED", "FACE_OCCLUSION_UNVERIFI
 
 @dataclass(frozen=True)
 class FaceQualityPolicy:
-    version: str = "face-usability-heuristic-v1"
+    version: str = "face-usability-heuristic-v2"
     calibrated: bool = False
     minimum_selfie_face_pixels: int = 120
     minimum_portrait_face_pixels: int = 64
@@ -25,6 +25,10 @@ class FaceQualityPolicy:
     maximum_brightness: float = 225
     maximum_clipped_fraction: float = 0.35
     minimum_laplacian_variance: float = 25
+    # Printed ID portraits are soft by nature (halftone print, security pattern over the face): a sharp
+    # photo of a real card measures about 15-20 where a live selfie needs 25. Motion-blurred card photos
+    # still fall well below this; matching thresholds are unchanged.
+    minimum_portrait_laplacian_variance: float = 12
     maximum_roll_degrees: float = 20
     maximum_landmark_asymmetry: float = 0.55
 
@@ -126,9 +130,11 @@ def assess_face_quality(
         variance = float(laplacian.var())
     else:
         variance = 0.0
-    scores["sharpness"] = _unit(variance / (policy.minimum_laplacian_variance * 4))
+    minimum_variance = (policy.minimum_laplacian_variance if source == "LIVE_SELFIE"
+                        else policy.minimum_portrait_laplacian_variance)
+    scores["sharpness"] = _unit(variance / (minimum_variance * 4))
     # Illumination failures do not establish motion blur.
-    if policy.minimum_brightness <= brightness <= policy.maximum_brightness and variance < policy.minimum_laplacian_variance:
+    if policy.minimum_brightness <= brightness <= policy.maximum_brightness and variance < minimum_variance:
         reject("FACE_BLURRY", "HOLD_STILL")
 
     eyes = sorted(face.landmarks[:2], key=lambda point: point[0])

@@ -137,7 +137,7 @@ def _assess_if_processing(outcome, background: BackgroundTasks, request: Request
 
 
 def _capture(session_id: UUID, side: str, file: UploadFile, request: Request, tenant: TenantContext, db: Database,
-             background: BackgroundTasks):
+             background: BackgroundTasks, source: str = "camera"):
     state = request.app.state
     if state.capture_store is None:
         raise HTTPException(503, detail="Capture storage is not configured.")
@@ -151,7 +151,8 @@ def _capture(session_id: UUID, side: str, file: UploadFile, request: Request, te
     data = file.file.read(settings.max_capture_bytes + 1)
     limits = CaptureLimits(settings.max_capture_bytes, settings.max_capture_pixels, settings.max_capture_attempts)
     outcome = submit_capture(db, tenant, session_id, side, data, state.quality_engine, state.capture_store,
-                             limits, request.state.request_id, getattr(state, "face_engine", None))
+                             limits, request.state.request_id, getattr(state, "face_engine", None),
+                             uploaded=source == "upload")
     if isinstance(outcome, CaptureResponse) and outcome.status == "DOCUMENT_PROCESSING" \
             and settings.document_processing_mode == "inline":
         # Background tasks run after the response, i.e. after this transaction has committed.
@@ -161,9 +162,12 @@ def _capture(session_id: UUID, side: str, file: UploadFile, request: Request, te
 
 @router.post("/kyc/{session_id}/documents", response_model=CaptureResponse, responses=CAPTURE_RESPONSES)
 def upload_document(session_id: UUID, request: Request, tenant: Capture, db: Database, background: BackgroundTasks,
-                    side: Annotated[DocumentSide, Form()], file: Annotated[UploadFile, File()]):
+                    side: Annotated[DocumentSide, Form()], file: Annotated[UploadFile, File()],
+                    source: Annotated[Literal["camera", "upload"], Form(description=(
+                        "upload: an existing photo or scan, often already cropped to the card; its framing is "
+                        "judged more loosely. camera (default): a live camera photo."))] = "camera"):
     """Upload one side. Passports use DATA_PAGE; cards use FRONT and BACK."""
-    return _capture(session_id, side, file, request, tenant, db, background)
+    return _capture(session_id, side, file, request, tenant, db, background, source)
 
 
 @router.post("/kyc/{session_id}/documents/guide", responses={

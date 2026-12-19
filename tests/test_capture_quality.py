@@ -101,6 +101,19 @@ class QualityGateTests(unittest.TestCase):
         self.assertIn("RESOLUTION_TOO_LOW", assess(images.card(500)).reason_codes)
         self.assertIn("IMAGE_BLURRY", assess(images.card(1400).filter(ImageFilter.GaussianBlur(6))).reason_codes)
 
+    def test_a_card_crop_whose_region_reaches_three_edges_is_a_crop(self):
+        # A hand-cropped upload of a real card: a pale laminate edge on one side was read as background,
+        # so the found region reached only three edges and the card was refused as cut off.
+        engine = HeuristicDocumentQualityEngine()
+        region = (np.array([[0, 0], [332, 9], [373, 224], [16, 244]], dtype=np.float32), 0.706, 3, False)
+        self.assertTrue(engine._precropped(695, 1135, region, ID1_ASPECT, uploaded=True))   # 1.63: card-shaped
+        self.assertTrue(engine._precropped(640, 1100, region, ID1_ASPECT, uploaded=True))   # 1.72: loose hand crop
+        for height, width in ((1200, 1600), (1080, 1920)):                                   # 4:3 and 16:9 frames
+            self.assertFalse(engine._precropped(height, width, region, ID1_ASPECT, uploaded=True))
+        self.assertFalse(engine._precropped(695, 1135, (region[0], 0.706, 2, False), ID1_ASPECT, uploaded=True))
+        # From the live camera the same picture means the card is too close: still refused there.
+        self.assertFalse(engine._precropped(695, 1135, region, ID1_ASPECT))
+
     def test_a_camera_frame_cut_through_the_card_is_not_mistaken_for_a_crop(self):
         for frame in ((1600, 1200), (1920, 1080)):   # 4:3 and 16:9 phone frames are not card-shaped
             with self.subTest(frame=frame):

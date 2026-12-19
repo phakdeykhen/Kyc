@@ -66,6 +66,9 @@ class DocumentQualityPolicy:
     # A whole image whose shape matches the document within this tolerance, and in which the document
     # fills the frame (or cannot be told apart from it), is treated as already cropped to the document.
     precrop_aspect_tolerance: float = 0.06
+    # A photo the person picked from their gallery: hand crops are rarely exact. 4:3 (-16%) and 16:9 (+12%)
+    # camera frames stay outside this.
+    uploaded_precrop_aspect_tolerance: float = 0.10
 
 
 @dataclass(frozen=True)
@@ -206,8 +209,10 @@ class HeuristicDocumentQualityEngine:
     def __init__(self, policy: DocumentQualityPolicy | None = None):
         self.policy = policy or DocumentQualityPolicy()
 
-    def assess(self, capture: DecodedCapture, expected_aspect: float) -> QualityAssessment:
-        first = self._assess(capture.pixels, expected_aspect)
+    def assess(self, capture: DecodedCapture, expected_aspect: float, uploaded: bool = False) -> QualityAssessment:
+        """`uploaded`: the person chose an existing photo (not the live camera), which is often already
+        cropped to the card by hand."""
+        first = self._assess(capture.pixels, expected_aspect, uploaded=uploaded)
         if first.accepted or not FRAMING_REASONS & set(first.reason_codes):
             return first
         # The whole photo failed on its surroundings. When a whole card stands clear inside it,
@@ -256,7 +261,8 @@ class HeuristicDocumentQualityEngine:
             return None
         return quad.astype(np.float32)
 
-    def _assess(self, pixels: np.ndarray, expected_aspect: float, cropped: bool = False) -> QualityAssessment:
+    def _assess(self, pixels: np.ndarray, expected_aspect: float, cropped: bool = False,
+                uploaded: bool = False) -> QualityAssessment:
         p = self.policy
         height, width = pixels.shape[:2]
         small = _resize(pixels, p.analysis_long_side).astype(np.float32)
@@ -271,7 +277,7 @@ class HeuristicDocumentQualityEngine:
                 instructions.append(instruction)
 
         document = self._locate(small)
-        if not self._precropped(height, width, document, expected_aspect) and (
+        if not self._precropped(height, width, document, expected_aspect, uploaded) and (
                 document is None or not self._usable_corners(document, expected_aspect)):
             recovered = self._edge_corners(small.astype(np.uint8), expected_aspect)
             if recovered is not None:
@@ -282,7 +288,7 @@ class HeuristicDocumentQualityEngine:
                             int(touches), bool(document and document[3]))
         geometry: dict = {"document_detected": document is not None}
         scores = dict.fromkeys(SCORE_NAMES, 0.0)
-        precropped = cropped or self._precropped(height, width, document, expected_aspect)
+        precropped = cropped or self._precropped(height, width, document, expected_aspect, uploaded)
 
         if precropped:
             # The image is the document: no background, so no framing checks. Image quality still applies.
@@ -486,19 +492,24 @@ class HeuristicDocumentQualityEngine:
             return None
         return max(candidates, key=lambda item: item[0])[1] * (max(pixels.shape[:2]) / max(small.shape[:2]))
 
-    def _precropped(self, height: int, width: int, document, expected_aspect: float) -> bool:
+    def _precropped(self, height: int, width: int, document, expected_aspect: float, uploaded: bool = False) -> bool:
         """The image is the document itself: the frame has the document's shape, and either the
         region found reaches all four image edges (no background anywhere) or nothing document-shaped
         stands out because the border is the document. A card that is merely too close still shows
         background on some side and gets MOVE_BACK; 4:3 and 16:9 camera frames never qualify."""
         p = self.policy
         frame_aspect = max(height, width) / max(1, min(height, width))
-        if abs(frame_aspect / expected_aspect - 1) > p.precrop_aspect_tolerance:
+        tolerance = p.uploaded_precrop_aspect_tolerance if uploaded else p.precrop_aspect_tolerance
+        if abs(frame_aspect / expected_aspect - 1) > tolerance:
             return False
         if document is None:
             return True
         corners, coverage, sides_touched, _ = document
         if sides_touched == 4:
+            return True
+        if uploaded and sides_touched == 3:
+            # A hand-cropped photo of a real card: a pale laminate edge on one side was read as background.
+            # From the live camera the same picture means the card is too close, so it is not used there.
             return True
         horizontal = (np.linalg.norm(corners[1] - corners[0]) + np.linalg.norm(corners[2] - corners[3])) / 2
         vertical = (np.linalg.norm(corners[3] - corners[0]) + np.linalg.norm(corners[2] - corners[1])) / 2

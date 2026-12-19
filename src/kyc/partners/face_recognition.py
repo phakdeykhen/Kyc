@@ -195,7 +195,7 @@ def save_settings(db: Session, values: RecognitionSettings, reason: str, admin_i
 
 
 def quality_policy(values: RecognitionSettings) -> FaceQualityPolicy:
-    return FaceQualityPolicy(version=f"face-usability-heuristic-v1+fr{values.min_face_pixels}",
+    return FaceQualityPolicy(version=f"face-usability-heuristic-v2+fr{values.min_face_pixels}",
                              minimum_selfie_face_pixels=values.min_face_pixels, minimum_brightness=values.min_brightness,
                              maximum_brightness=values.max_brightness, minimum_laplacian_variance=values.min_sharpness)
 

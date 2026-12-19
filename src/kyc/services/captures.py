@@ -79,7 +79,7 @@ def _document(db: Session, record: KYCSession, now: datetime) -> IdentityDocumen
 
 def submit_capture(db: Session, tenant: TenantContext, session_id: UUID, side: str, data: bytes,
                    engine: DocumentQualityEngine, store: CaptureStore, limits: CaptureLimits,
-                   request_id: UUID, face_engine=None) -> CaptureResponse | JSONResponse:
+                   request_id: UUID, face_engine=None, uploaded: bool = False) -> CaptureResponse | JSONResponse:
     record = db.scalar(sa.select(KYCSession).where(KYCSession.id == session_id,
                        KYCSession.organization_id == tenant.organization_id).with_for_update())
     if record is None:
@@ -119,7 +119,8 @@ def submit_capture(db: Session, tenant: TenantContext, session_id: UUID, side: s
         _audit(db, record, tenant, request_id, "DOCUMENT_CAPTURE_REJECTED", [rejected.reason_code], {"side": side})
         return _error(422, rejected.reason_code, str(rejected), remaining)
 
-    assessment = engine.assess(capture, requirement.aspect_ratio)
+    assessment = (engine.assess(capture, requirement.aspect_ratio, uploaded=True) if uploaded
+                  else engine.assess(capture, requirement.aspect_ratio))
     reasons, instructions = list(assessment.reason_codes), list(assessment.instructions)
     images = current_images(db, record)
     if assessment.accepted and any(image.sha256 == digest for other, image in images.items() if other != side):

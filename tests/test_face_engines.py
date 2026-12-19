@@ -101,6 +101,16 @@ class FaceQualityTests(unittest.TestCase):
         self.assertIn("FACE_BLURRY", result.reason_codes)
         self.assertIn("HOLD_STILL", result.instructions)
 
+    def test_printed_portrait_softness_is_allowed_but_heavy_blur_is_not(self):
+        # A sharp photo of a printed ID portrait measures below the live-selfie limit.
+        soft = textured_image().filter(ImageFilter.GaussianBlur(2.2))  # sharpness ~17: between the two limits
+        selfie = assess_face_quality(soft, [face()])
+        portrait = assess_face_quality(soft, [face()], "DOCUMENT_PORTRAIT")
+        self.assertIn("FACE_BLURRY", selfie.reason_codes)
+        self.assertNotIn("FACE_BLURRY", portrait.reason_codes)
+        heavy = assess_face_quality(textured_image().filter(ImageFilter.GaussianBlur(12)), [face()], "DOCUMENT_PORTRAIT")
+        self.assertIn("FACE_BLURRY", heavy.reason_codes)
+
     def test_rotated_and_asymmetric_landmarks_request_frontal_pose(self):
         normal = face()
         for points in [((240, 280), (360, 350), *normal.landmarks[2:]),

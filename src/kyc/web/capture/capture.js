@@ -691,7 +691,7 @@ async function recordDocumentConsent() {
   return true;
 }
 
-async function submit(blob) {
+async function submit(blob, source = "camera") {
   if (state.busy || state.mode !== "document" || !state.current || !blob) return;
   if (!$("document-consent").checked) {
     return showError({ status: 0, body: { detail: "Consent to document processing is required before uploading." } });
@@ -706,6 +706,7 @@ async function submit(blob) {
   state.lastBlob = blob;
   const form = new FormData();
   form.append("side", state.current);
+  form.append("source", source);
   form.append("file", blob, "capture.jpg");
   const result = await api(`/v1/kyc/${state.session.session_id}/documents`, { method: "POST", body: form });
   state.busy = false;
@@ -1211,7 +1212,7 @@ $("liveness-cancel").addEventListener("click", () => stopLiveness("CANCELLED"));
 $("file").addEventListener("change", async (event) => {
   const [file] = event.target.files;
   event.target.value = "";
-  if (file) submit(await uploadable(file));
+  if (file) submit(await uploadable(file), "upload");
 });
 $("selfie-file").addEventListener("change", async (event) => {
   const [file] = event.target.files;
