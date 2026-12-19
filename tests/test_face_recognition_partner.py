@@ -80,13 +80,14 @@ class WelcomeLineTests(unittest.TestCase):
                     fed.append(feed)
                     return [np.sin(np.linspace(0, 40, 2400, dtype=np.float32))[None, None, :] * 0.2]
             voice._session = Session()
-            audio = voice.speak("សូម OPS !", cache=True)
-            self.assertIs(voice.speak("សូម OPS !", cache=True), audio)  # the nameless greeting is cached
-            self.assertEqual(len(fed), 1)
+            audio = voice.speak_parts([("សូម OPS !", True), ("ម ស", False)])
+            self.assertEqual(voice.speak_parts([("សូម OPS !", True), ("ម ស", False)]), audio)
+            self.assertEqual(len(fed), 3)  # the fixed piece was made once, the name piece each time
+            self.assertEqual(list(voice._cache), ["សូម OPS !"])
             self.assertEqual(int(fed[0]["sid"][0]), 1)
             with wave.open(io.BytesIO(audio)) as read:
                 self.assertEqual((read.getframerate(), read.getnchannels(), read.getsampwidth()), (24000, 1, 2))
-                self.assertEqual(read.getnframes(), 2400 + 2880)  # 120 ms of lead silence
+                self.assertEqual(read.getnframes(), 2880 + 2400 + 5280 + 2400)  # lead silence, piece, pause, piece
             with self.assertRaises(ValueError):
                 KhmerVoice(Path(folder), "missing")
 
@@ -204,8 +205,8 @@ class FaceRecognitionPortalTests(PortalCase):
         class FakeSpeech:
             media_type = "audio/wav"
 
-            def speak(self, text, cache=False):
-                spoken.append((text, cache))
+            def speak_parts(self, parts):
+                spoken.append(parts)
                 return b"RIFFfake"
         self.app.state.speech = FakeSpeech()
         try:
@@ -214,8 +215,10 @@ class FaceRecognitionPortalTests(PortalCase):
             code, audio, headers = await browser.get(f"{BASE}/sessions/{result['id']}/greeting?environment=SANDBOX")
             self.assertEqual((code, headers["content-type"], audio, headers["cache-control"]),
                              (200, "audio/wav", b"RIFFfake", "no-store"))
-            self.assertIn("សុខ ដារា !", spoken[-1][0])
-            self.assertFalse(spoken[-1][1])  # a named line is never cached
+            greeting, name, rest = spoken[-1]
+            self.assertTrue(greeting[1] and rest[1])  # fixed phrases are reused ...
+            self.assertEqual(name, ("សុខ ដារា", False))  # ... the name is never kept
+            self.assertTrue(rest[0].startswith("សូម ស្វាគមន៍ មក កាន់ "))
             # Not for a session that is still open (nothing decided: no lookups, no arbitrary text).
             code, open_session, _ = await browser.post(f"{BASE}/sessions", {"environment": "SANDBOX"})
             code, refused, _ = await browser.get(f"{BASE}/sessions/{open_session['id']}/greeting?environment=SANDBOX")

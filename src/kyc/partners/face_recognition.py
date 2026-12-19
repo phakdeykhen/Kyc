@@ -880,16 +880,17 @@ def greeting(caller: Caller, session_id: UUID) -> bytes:
             or now() - aware(row.completed_at) > GREETING_WINDOW:
         raise Refusal(404, "NO_GREETING", "There is no welcome to speak for this session.")
     values, _ = load_settings(caller.db, caller.partner_id)
-    if row.result_status == "MATCHED":
-        line = view(caller, row).get("announcement")
-        if line is None:
-            raise Refusal(404, "NO_GREETING", "There is no welcome to speak for this session.")
-    else:
-        line = speech.welcome_lines(khmer=None, english=None, sex=None, store=_store_name(caller))
-    if not line.get("text_km") or not (values.voice_khmer_preferred or values.voice_fallback_language.startswith("km")):
+    if not (values.voice_khmer_preferred or values.voice_fallback_language.startswith("km")):
         raise Refusal(404, "NO_GREETING", "The self-hosted voice speaks Khmer only; the device voice is used.")
+    identity = None
+    if row.result_status == "MATCHED":
+        identity = _identity(caller, row) if caller.may_see_identity else None
+        if identity is None or not identity.get("full_name_km"):
+            raise Refusal(404, "NO_GREETING", "There is no Khmer welcome to speak for this session.")
+    parts = speech.welcome_parts_km(khmer=(identity or {}).get("full_name_km"), sex=(identity or {}).get("sex"),
+                                    store=_store_name(caller), at=aware(row.completed_at))
     try:
-        return engine.speak(line["text_km"], cache=row.result_status == "NO_MATCH")
+        return engine.speak_parts(parts)
     except Exception as error:  # noqa: BLE001 - the browser falls back to the device voice
         raise Refusal(503, "VOICE_UNAVAILABLE", "The voice could not speak this line; the device voice is used.") from error
 

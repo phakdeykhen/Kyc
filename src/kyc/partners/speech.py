@@ -58,6 +58,19 @@ def welcome_lines(*, khmer: str | None, english: str | None, sex: str | None, st
             "text_en": f"{GREETING_EN[part]}, {who_en}! {to_en} Enjoy your visit!"}
 
 
+def welcome_parts_km(*, khmer: str | None, sex: str | None, store: str | None, at: datetime | None = None) -> list[tuple[str, bool]]:
+    """The Khmer welcome as spoken pieces, (text, may_cache). Only the name piece is made fresh; the
+    greeting and shop phrases are reused, so a welcome is quick even on a small server."""
+    store = (store or "").strip()
+    to_km = f"សូម ស្វាគមន៍ មក កាន់ {store} ។" if store else "សូម ស្វាគមន៍ ។"
+    name_km = INVISIBLE.sub("", khmer or "").strip()
+    if not name_km:
+        return [(to_km, True)]
+    title = TITLE_KM.get((sex or "").strip().upper()[:1], "")
+    return [(GREETING_KM[_part_of_day(at)], True), (" ".join(filter(None, (title, name_km))), False),
+            (f"{to_km} សូម រីករាយ", True)]
+
+
 def spoken_khmer(text: str) -> str:
     """What the Khmer voice reads: Latin words (a shop name such as "OPS Mart") are left out, since the
     voice only speaks Khmer and would garble them; the browser line keeps them."""
@@ -98,7 +111,7 @@ class KhmerVoice:
         self.speaker = voices.get(voice) if voices else None
         self._session = None
         self._lock = Lock()
-        self._cache: dict[str, bytes] = {}
+        self._cache: dict[str, np.ndarray] = {}
 
     def ids(self, text: str) -> list[int]:
         characters = [self.char_to_id[c] for c in text.lower() if c in self.char_to_id]
@@ -116,13 +129,10 @@ class KhmerVoice:
                                                  providers=["CPUExecutionProvider"])
         return self._session
 
-    def speak(self, text: str, cache: bool = False) -> bytes:
-        text = spoken_khmer(text)
-        if cache and text in self._cache:
-            return self._cache[text]
-        ids = self.ids(text)
+    def _samples(self, text: str) -> np.ndarray:
+        ids = self.ids(spoken_khmer(text))
         if len(ids) < 3:
-            raise ValueError("Nothing to say in Khmer.")
+            return np.zeros(0, np.float32)
         feed = {"input": np.array([ids], dtype=np.int64), "input_lengths": np.array([len(ids)], dtype=np.int64),
                 # [noise, 1/speed, duration noise]: steadier than the default, slightly unhurried, like an MC.
                 "scales": np.array([0.5, 1.08, 0.7], dtype=np.float32)}
@@ -130,12 +140,32 @@ class KhmerVoice:
             feed["sid"] = np.array([self.speaker], dtype=np.int64)
         with self._lock:  # one synthesis at a time keeps CPU use predictable
             samples = self.session().run(None, feed)[0]
-        audio = wav_bytes(samples, self.rate)
-        if cache:
-            if len(self._cache) > 64:
-                self._cache.clear()
-            self._cache[text] = audio
-        return audio
+        audio = np.asarray(samples, dtype=np.float32).reshape(-1)
+        peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+        return audio * (0.89 / peak) if peak > 0 else audio
+
+    def speak_parts(self, parts: list[tuple[str, bool]], pause_ms: int = 220) -> bytes:
+        """Speaks the pieces with a short MC pause between them. Pieces marked cacheable (no name in them)
+        are kept in memory; a name is never kept."""
+        gap = np.zeros(int(self.rate * pause_ms / 1000), np.float32)
+        pieces = []
+        for text, cacheable in parts:
+            if cacheable and text in self._cache:
+                audio = self._cache[text]
+            else:
+                audio = self._samples(text)
+                if cacheable:
+                    if len(self._cache) > 64:
+                        self._cache.clear()
+                    self._cache[text] = audio
+            if audio.size:
+                pieces += [audio, gap]
+        if not pieces:
+            raise ValueError("Nothing to say in Khmer.")
+        return wav_bytes(np.concatenate(pieces[:-1]), self.rate)
+
+    def speak(self, text: str, cache: bool = False) -> bytes:
+        return self.speak_parts([(text, cache)])
 
 
 def from_settings(settings) -> KhmerVoice | None:

@@ -25,7 +25,7 @@ no public API docs.
 | `compose.yaml`, `receive-release.sh`, `nginx.conf` | Copied from this directory by an administrator |
 | `postgres-init.sh` | Copy of `infra/postgres-init.sh`; creates the restricted role on first start |
 | `pg-tls/` | Self-signed certificate for the private database link |
-| `models/` | Pinned YuNet/SFace face models and `tessdata-best` Khmer/English OCR models, mounted read-only |
+| `models/` | Pinned YuNet/SFace face models, `tessdata-best` Khmer/English OCR models and the optional `khmer-tts` welcome voice (`scripts/download_khmer_tts_model.py`, CC BY-SA 4.0), mounted read-only |
 | `releases/<sha>/images.env`, `current`, `previous` | Exact image tags per release |
 
 ## One-time provisioning (done 23 Oct 2026)

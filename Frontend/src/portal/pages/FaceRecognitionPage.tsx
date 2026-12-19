@@ -188,7 +188,7 @@ function speakOnDevice(line: NonNullable<RecognitionSession["announcement"]>) {
 /** The Khmer welcome spoken by the server's own voice model for this session, or null when it is not available. */
 async function neuralWelcome(session: RecognitionSession): Promise<HTMLAudioElement | null> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 4000);
+  const timer = window.setTimeout(() => controller.abort(), 6000);
   try {
     const response = await fetch(`${BASE}/sessions/${session.id}/greeting?environment=${session.environment}`,
       { credentials: "same-origin", signal: controller.signal });
