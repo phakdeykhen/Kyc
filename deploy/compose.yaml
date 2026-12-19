@@ -57,6 +57,9 @@ services:
       # anaksor Khmer line model, a second reader of card rows and the MRZ (scripts/download_khmer_line_model.py).
       # Without the folder, documents are read by Tesseract alone.
       OCR_KHMER_LINE_MODEL_DIR: /var/lib/kyc/models/khmer-line
+      # Self-hosted Khmer welcome voice for face recognition (scripts/download_khmer_tts_model.py).
+      # Without the folder the browser's own voice is used.
+      SPEECH_KHMER_MODEL_DIR: /var/lib/kyc/models/khmer-tts
       OCR_TIMEOUT_SECONDS: "40"
       # Only the web container can reach the API; the public edge overwrites X-Forwarded-For.
       FORWARDED_ALLOW_IPS: "*"

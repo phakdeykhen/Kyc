@@ -24,7 +24,7 @@ interface Capabilities {
   environment: Environment; available: boolean; reason_codes: string[];
   provider: { id: string; label: string; description: string };
   liveness_required: boolean; liveness_moves: number; session_timeout_seconds: number; identity_fields: string[];
-  voice: { default_enabled: boolean; khmer_preferred: boolean; fallback_language: string };
+  voice: { default_enabled: boolean; khmer_preferred: boolean; fallback_language: string; neural?: boolean };
   scenarios: { scenario: string; label: string; result_status: ResultStatus | null }[];
   result_statuses: { status: ResultStatus; message: string }[];
 }
@@ -130,15 +130,41 @@ function changed(a: Uint8Array, b: Uint8Array): number {
 }
 const errorText = (caught: unknown) => (caught as Error).message || "That did not work. Try again.";
 
-/** Speaks the welcome line on this device only; nothing is recorded or sent anywhere. A matched
- *  (KYC-verified) person is welcomed by name; with `everyone` (automatic / shop mode) anyone else who
- *  is not found gets a plain welcome with no name. */
-function announce(session: RecognitionSession, voice: Capabilities["voice"], everyone: boolean) {
-  const generic = everyone && session.result_status === "NO_MATCH"
-    ? { text_en: "Welcome.", text_km: "សូមស្វាគមន៍", fallback_language: voice.fallback_language, khmer_preferred: voice.khmer_preferred }
-    : null;
-  const line = session.result_status === "MATCHED" ? session.announcement : generic;
-  if (!line || !("speechSynthesis" in window)) return;
+let playing: HTMLAudioElement | null = null;
+let chimeContext: AudioContext | null = null;
+
+/** Stops any welcome that is still speaking. */
+function silence() {
+  window.speechSynthesis?.cancel();
+  if (playing) { playing.pause(); playing = null; }
+}
+
+/** A soft two-note "ding-dong" before the welcome, like a shop door chime. Returns its length in ms. */
+function chime(): number {
+  try {
+    const context = chimeContext ?? (chimeContext = new AudioContext());
+    if (context.state === "suspended") void context.resume();
+    const begin = context.currentTime + 0.02;
+    [[1318.5, 0], [987.8, 0.28]].forEach(([frequency, offset]) => {
+      const tone = context.createOscillator(), gain = context.createGain();
+      tone.type = "sine";
+      tone.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, begin + offset);
+      gain.gain.exponentialRampToValueAtTime(0.22, begin + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, begin + offset + 0.9);
+      tone.connect(gain).connect(context.destination);
+      tone.start(begin + offset);
+      tone.stop(begin + offset + 0.95);
+    });
+    return 650;
+  } catch {
+    return 0;
+  }
+}
+
+/** The device voice (fallback when the server voice is not installed, does not answer, or for English). */
+function speakOnDevice(line: NonNullable<RecognitionSession["announcement"]>) {
+  if (!("speechSynthesis" in window)) return;
   const synth = window.speechSynthesis;
   const voices = synth.getVoices();
   const khmer = voices.find((voice) => voice.lang.toLowerCase().startsWith("km"));
@@ -154,8 +180,53 @@ function announce(session: RecognitionSession, voice: Capabilities["voice"], eve
     if (fallback) utterance.voice = fallback;
   }
   if (!utterance) return;
+  utterance.rate = 0.95;
   synth.cancel();
   synth.speak(utterance);
+}
+
+/** The Khmer welcome spoken by the server's own voice model for this session, or null when it is not available. */
+async function neuralWelcome(session: RecognitionSession): Promise<HTMLAudioElement | null> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 4000);
+  try {
+    const response = await fetch(`${BASE}/sessions/${session.id}/greeting?environment=${session.environment}`,
+      { credentials: "same-origin", signal: controller.signal });
+    if (!response.ok) return null;
+    const audio = new Audio(URL.createObjectURL(await response.blob()));
+    audio.addEventListener("ended", () => URL.revokeObjectURL(audio.src), { once: true });
+    return audio;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/** Welcomes the person like a shop MC: a chime, then a warm line (time-of-day greeting, polite title,
+ *  name, shop name) in the server's Khmer voice, or the device voice when that is not available. A matched
+ *  (KYC-verified) person is welcomed by name; with `everyone` (automatic / shop mode) anyone else who
+ *  is not found gets a plain shop welcome with no name. */
+async function announce(session: RecognitionSession, voice: Capabilities["voice"], everyone: boolean) {
+  const generic = everyone && session.result_status === "NO_MATCH"
+    ? { text_en: "Welcome.", text_km: "សូមស្វាគមន៍", fallback_language: voice.fallback_language, khmer_preferred: voice.khmer_preferred }
+    : null;
+  const line = session.result_status === "MATCHED" ? session.announcement : generic;
+  if (!line) return;
+  silence();
+  const audio = voice.neural ? neuralWelcome(session) : Promise.resolve(null);
+  const chimed = chime();
+  const [ready] = await Promise.all([audio, new Promise((resolve) => setTimeout(resolve, chimed))]);
+  if (ready) {
+    playing = ready;
+    try {
+      await ready.play();
+      return;
+    } catch {
+      playing = null;
+    }
+  }
+  speakOnDevice(line);
 }
 
 export function ResultCard({ session, onRetry, onAddPerson }: { session: RecognitionSession; onRetry?: () => void; onAddPerson?: () => void }) {
@@ -227,12 +298,12 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
     else if (camera.state === "unavailable") setPhase("error");
     else if (camera.state === "idle") setPhase((current) => (current === "result" ? current : "not_connected"));
   }, [camera.state]);
-  useEffect(() => () => { runRef.current += 1; window.speechSynthesis?.cancel(); }, []);
+  useEffect(() => () => { runRef.current += 1; silence(); }, []);
 
   const toggleVoice = () => {
     setVoice((current) => {
       localStorage.setItem(VOICE_KEY, current ? "off" : "on");
-      if (current) window.speechSynthesis?.cancel();
+      if (current) silence();
       return !current;
     });
   };
@@ -241,7 +312,7 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
     setResult(session);
     setPhase("result");
     setStep(null);
-    if (voice) announce(session, capabilities.voice, autoRef.current);
+    if (voice) void announce(session, capabilities.voice, autoRef.current);
   }, [voice, capabilities.voice]);
 
   /** A new recognition session; in automatic mode no claimed name is used. */
@@ -349,11 +420,15 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
       setStep({ index, total: session.challenge_steps.length, text: STEP_HINT[item.step] ?? item.instruction });
       if (index === 0) {
         // The person is already centred (checked above): three frontal frames are the baseline.
+        // Always wait between grabs: a missing new frame returns at once, and retrying without a
+        // timer starves the page so no new frame is ever shown (the tab froze in walk-by mode).
+        const baselineDeadline = Date.now() + 5000;
         for (let taken = 0; taken < 3;) {
           if (!alive()) return null;
+          if (Date.now() > baselineDeadline) throw new Error("The camera stopped sending pictures. Restart the camera and try again.");
           const frame = await camera.grabFresh(960, 0.9);
           if (frame) { frames.push({ index, blob: frame.blob }); taken += 1; }
-          if (session.challenge_steps.length > 1) await sleep(100);
+          await sleep(!frame ? 40 : session.challenge_steps.length > 1 ? 100 : 34);
         }
         continue;
       }
@@ -491,7 +566,7 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
 
   const reset = () => {
     runRef.current += 1;
-    window.speechSynthesis?.cancel();
+    silence();
     setResult(null);
     setError("");
     setHint("");

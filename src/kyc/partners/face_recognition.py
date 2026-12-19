@@ -50,7 +50,7 @@ from kyc.engines.capture_quality import CaptureRejected, decode_capture
 from kyc.liveness import challenge as liveness_challenge
 from kyc.liveness.active import assess as assess_liveness, guide as guide_movement, movement_visibility
 from kyc.liveness.geometry import median_pose, pose
-from kyc.partners import khmer_names
+from kyc.partners import khmer_names, speech
 from kyc.partners.context import clear_platform, enter_environment, set_partner, set_platform
 from kyc.partners.service import audit, aware, environment_or_404
 
@@ -369,7 +369,8 @@ def capabilities(caller: Caller) -> dict:
             "session_timeout_seconds": values.session_timeout_seconds,
             "identity_fields": ["full_name_km", "full_name_en", "kyc_reference", "kyc_status"] if caller.may_see_identity else [],
             "voice": {"default_enabled": values.voice_default_enabled, "khmer_preferred": values.voice_khmer_preferred,
-                      "fallback_language": values.voice_fallback_language},
+                      "fallback_language": values.voice_fallback_language,
+                      "neural": getattr(caller.state, "speech", None) is not None},
             "scenarios": [{"scenario": key, "label": label, "result_status": result}
                           for key, (label, result, _) in SCENARIOS.items()] if caller.environment == "SANDBOX" else [],
             "result_statuses": [{"status": key, "message": MESSAGES[key]} for key in RESULTS],
@@ -600,7 +601,9 @@ def capture(caller: Caller, session_id: UUID, frames: list[tuple[int, bytes]]) -
                             "attack_type": outcome.attack_type, "retryable": outcome.retryable,
                             "steps": [{"step": item["step"], "completed": item["completed"]} for item in outcome.steps],
                             "policy_version": caller.state.liveness_policy.version,
-                            "calibrated": caller.state.liveness_policy.calibrated}
+                            "calibrated": caller.state.liveness_policy.calibrated,
+                            # Stored for tuning and review only; view() never returns it.
+                            "diagnostics": outcome.diagnostics}
             verdict = _liveness_verdict(outcome, caller.environment, values)
             if verdict is not None:
                 _finish(caller, row, verdict[0], verdict[1])
@@ -806,8 +809,27 @@ def _identity(caller: Caller, row: PartnerFaceSession) -> dict | None:
             return None
         return {"full_name_km": mock.full_name_km, "full_name_en": mock.full_name_en, "kyc_reference": mock.kyc_reference,
                 "kyc_status": mock.kyc_status, "name_variants": list(mock.name_variants or []),
-                "synthetic": mock.kyc_session_id is None}
+                "synthetic": mock.kyc_session_id is None, "sex": _linked_sex(caller, mock)}
     return _production_identity(caller, row)
+
+
+def _linked_sex(caller: Caller, mock: PartnerFaceIdentity) -> str | None:
+    """M or F from the linked KYC's document, for the spoken title (លោក / អ្នកនាង). Fails quietly."""
+    if mock.kyc_session_id is None or mock.organization_id is None:
+        return None
+    from kyc.db.models import KYCSession
+    from kyc.db.session import set_tenant
+    try:
+        set_tenant(caller.db, mock.organization_id)
+        record = caller.db.scalar(sa.select(KYCSession).where(KYCSession.organization_id == mock.organization_id,
+                                                              KYCSession.id == mock.kyc_session_id))
+        value = _kyc_values(caller.db, record, getattr(caller.state, "field_cipher", None), ("sex",)).get("sex") if record else None
+    except Exception:  # noqa: BLE001 - only the spoken title depends on it
+        value = None
+    finally:
+        set_partner(caller.db, caller.partner_id)
+    value = (value or "").strip().upper()
+    return value if value in ("M", "F") else None
 
 
 def _production_identity(caller: Caller, row: PartnerFaceSession) -> dict | None:
@@ -838,6 +860,40 @@ def _production_identity(caller: Caller, row: PartnerFaceSession) -> dict | None
             "kyc_status": "VERIFIED", "name_variants": [], "synthetic": False}
 
 
+def _store_name(caller: Caller) -> str | None:
+    partner = caller.db.get(Partner, caller.partner_id)
+    return partner.company_name if partner is not None else None
+
+
+GREETING_WINDOW = timedelta(minutes=2)
+
+
+def greeting(caller: Caller, session_id: UUID) -> bytes:
+    """The self-hosted Khmer welcome for one just-finished session: by name for a match, a plain shop
+    welcome for nobody found. Only for a couple of minutes after the result, so this is not a way to
+    look people up or to have arbitrary text spoken."""
+    engine = getattr(caller.state, "speech", None)
+    if engine is None:
+        raise Refusal(404, "VOICE_NOT_CONFIGURED", "The Khmer voice model is not installed; the device voice is used.")
+    row = _session(caller, session_id)
+    if row.result_status not in ("MATCHED", "NO_MATCH") or row.completed_at is None \
+            or now() - aware(row.completed_at) > GREETING_WINDOW:
+        raise Refusal(404, "NO_GREETING", "There is no welcome to speak for this session.")
+    values, _ = load_settings(caller.db, caller.partner_id)
+    if row.result_status == "MATCHED":
+        line = view(caller, row).get("announcement")
+        if line is None:
+            raise Refusal(404, "NO_GREETING", "There is no welcome to speak for this session.")
+    else:
+        line = speech.welcome_lines(khmer=None, english=None, sex=None, store=_store_name(caller))
+    if not line.get("text_km") or not (values.voice_khmer_preferred or values.voice_fallback_language.startswith("km")):
+        raise Refusal(404, "NO_GREETING", "The self-hosted voice speaks Khmer only; the device voice is used.")
+    try:
+        return engine.speak(line["text_km"], cache=row.result_status == "NO_MATCH")
+    except Exception as error:  # noqa: BLE001 - the browser falls back to the device voice
+        raise Refusal(503, "VOICE_UNAVAILABLE", "The voice could not speak this line; the device voice is used.") from error
+
+
 def view(caller: Caller, row: PartnerFaceSession, *, include_identity: bool = True) -> dict:
     identity = _identity(caller, row) if include_identity and row.result_status == "MATCHED" and caller.may_see_identity else None
     values = None
@@ -847,8 +903,10 @@ def view(caller: Caller, row: PartnerFaceSession, *, include_identity: bool = Tr
     khmer = (identity or {}).get("full_name_km")
     announcement = None
     if identity is not None and values is not None:
-        announcement = {"text_en": f"Welcome, {english or khmer}.", "text_km": f"សូមស្វាគមន៍ {khmer}" if khmer else None,
-                        "fallback_language": values.voice_fallback_language, "khmer_preferred": values.voice_khmer_preferred}
+        lines = speech.welcome_lines(khmer=khmer, english=english, sex=identity.get("sex"), store=_store_name(caller),
+                                     at=aware(row.completed_at) if row.completed_at else None)
+        announcement = {**lines, "fallback_language": values.voice_fallback_language,
+                        "khmer_preferred": values.voice_khmer_preferred}
     public_identity = None if identity is None else {key: identity[key] for key in
                                                      ("full_name_km", "full_name_en", "kyc_reference", "kyc_status", "synthetic")}
     return {"id": row.id, "reference_id": row.reference_id, "environment": row.environment, "source": row.source,
@@ -857,7 +915,8 @@ def view(caller: Caller, row: PartnerFaceSession, *, include_identity: bool = Tr
             "reason_codes": list(row.reason_codes or []), "challenge_steps": [
                 {"step": step, "instruction": liveness_challenge.INSTRUCTIONS[step]} for step in row.challenge_steps],
             "quality": {key: value for key, value in (row.quality or {}).items() if key != "scores"},
-            "liveness": row.liveness or {}, "name_check": row.name_check or {"result": "NOT_PROVIDED"},
+            "liveness": {key: value for key, value in (row.liveness or {}).items() if key != "diagnostics"},
+            "name_check": row.name_check or {"result": "NOT_PROVIDED"},
             "check_mode": "QUICK" if (row.liveness or {}).get("result") == "NOT_REQUIRED" else "LIVENESS",
             "identity": public_identity, "identity_withheld": row.result_status == "MATCHED" and not caller.may_see_identity,
             "kyc_status": (identity or {}).get("kyc_status"), "announcement": announcement,
@@ -1189,21 +1248,26 @@ def kyc_offer(organization: Organization | None, workflow: dict, linked: bool = 
             "notice_version": NOTICE_VERSION if available else None}
 
 
-def _kyc_names(db: Session, record, field_cipher) -> tuple[str | None, str | None]:
+def _kyc_values(db: Session, record, field_cipher, names: tuple[str, ...]) -> dict:
     from kyc.db.models import DocumentField, IdentityDocument
     if field_cipher is None:
-        return None, None
+        return {}
     document = db.scalar(sa.select(IdentityDocument).where(IdentityDocument.organization_id == record.organization_id,
                                                            IdentityDocument.session_id == record.id).limit(1))
     if document is None:
-        return None, None
+        return {}
     values = {}
     for field in db.scalars(sa.select(DocumentField).where(DocumentField.organization_id == record.organization_id,
                                                            DocumentField.document_id == document.id,
-                                                           DocumentField.field_name.in_(("full_name", "full_name_local")))):
+                                                           DocumentField.field_name.in_(names))):
         if field.normalized_value_ciphertext is not None:
             context = f"field/{record.organization_id}/{record.id}/{document.id}/{field.field_name}/normalized"
             values[field.field_name] = field_cipher.open(field.normalized_value_ciphertext, field.key_version, context)
+    return values
+
+
+def _kyc_names(db: Session, record, field_cipher) -> tuple[str | None, str | None]:
+    values = _kyc_values(db, record, field_cipher, ("full_name", "full_name_local"))
     return values.get("full_name_local"), values.get("full_name")
 
 

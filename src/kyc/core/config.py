@@ -124,6 +124,11 @@ class Settings(BaseSettings):
     partner_google_client_secret: SecretStr | None = None
     # Optional override for local development, e.g. http://localhost:3000/api/partner/auth/google/callback
     partner_google_redirect_uri: str | None = Field(default=None, max_length=300)
+    # Self-hosted Khmer voice for the face recognition welcome (Zio TTS ONNX, scripts/download_khmer_tts_model.py).
+    # Runs on this server: no outside service. Without the folder the browser's own voice is used.
+    speech_khmer_model_dir: Path | None = None
+    speech_khmer_voice: str = Field(default="km_6753__neutral", pattern=r"^[A-Za-z0-9_-]{1,60}$")
+    speech_threads: int = Field(default=2, ge=1, le=8)
     partner_invite_ttl_hours: int = Field(default=72, ge=1, le=336)
     partner_api_log_retention_days: int = Field(default=90, ge=1, le=730)
     sandbox_monthly_quota: int = Field(default=2000, ge=1, le=10_000_000)

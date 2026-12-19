@@ -14,7 +14,7 @@ from datetime import datetime as Timestamp
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 import sqlalchemy as sa
 
@@ -249,6 +249,14 @@ def portal_verify(session_id: UUID, portal: PartnerPortal, environment: Environm
 @coded
 def portal_read(session_id: UUID, portal: PartnerPortal, environment: Environment = "SANDBOX"):
     return fr.read_session(fr.portal_caller(portal, environment), session_id)
+
+
+@portal_router.get("/sessions/{session_id}/greeting")
+@coded
+def portal_greeting(session_id: UUID, portal: PartnerPortal, environment: Environment = "SANDBOX"):
+    caller = fr.portal_caller(portal, environment)
+    audio = fr.greeting(caller, session_id)
+    return Response(audio, media_type=caller.state.speech.media_type, headers={"Cache-Control": "no-store"})
 
 
 @portal_router.get("/history")

@@ -411,7 +411,8 @@ def submit_liveness(db: Session, tenant: TenantContext, session_id: UUID, challe
 
     evidence = {"reason_codes": outcome.reason_codes, "steps": outcome.steps, "metrics": outcome.metrics,
                 "policy_version": policy.version, "calibrated": policy.calibrated, "coverage": COVERAGE,
-                "retryable": outcome.retryable, "frames_retained": False}
+                "retryable": outcome.retryable, "frames_retained": False,
+                "diagnostics": outcome.diagnostics}
     db.add(LivenessCheck(organization_id=record.organization_id, session_id=record.id, method=METHOD,
                          result=outcome.result, score=outcome.score, attack_type=outcome.attack_type,
                          model_name=MODEL_NAME, model_version=f"{policy.version}; {engine.detector_name} {engine.detector_version}",

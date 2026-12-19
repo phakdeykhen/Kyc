@@ -1,5 +1,6 @@
 """Partner face recognition: sandbox registry, camera flow, scenarios, API, quotas, superadmin controls."""
 
+from datetime import timedelta
 from uuid import UUID
 import json
 import unittest
@@ -37,6 +38,57 @@ class KhmerNameTests(unittest.TestCase):
         self.assertEqual(khmer_names.compare("កែវ វិបុល", ["Sok Dara"])["result"], "NOT_COMPARABLE")
         self.assertEqual(khmer_names.compare(None, ["Sok Dara"])["result"], "NOT_PROVIDED")
         self.assertIn("not proof", khmer_names.compare("Sok Dara", ["Sok Dara"])["note"])
+
+
+class WelcomeLineTests(unittest.TestCase):
+    def test_warm_lines_follow_time_of_day_title_and_shop(self):
+        from datetime import datetime
+        from kyc.partners.speech import LOCAL_TIME, welcome_lines
+        evening = datetime(2026, 12, 19, 19, 0, tzinfo=LOCAL_TIME)
+        lines = welcome_lines(khmer="ចាន់ សុបញ្ញា\u200b", english="CHAN SOPANHA", sex="M", store="OPS Mart", at=evening)
+        self.assertEqual(lines["text_km"], "សាយ័ណ្ហ សួស្តី លោក ចាន់ សុបញ្ញា ! សូម ស្វាគមន៍ មក កាន់ OPS Mart ។ សូម រីករាយ !")
+        self.assertEqual(lines["text_en"], "Good evening, Mr. Chan Sopanha! Welcome to OPS Mart. Enjoy your visit!")
+        morning = welcome_lines(khmer="សុខ ដារា", english=None, sex="F", store="OPS Mart",
+                                at=datetime(2026, 12, 19, 8, 0, tzinfo=LOCAL_TIME))
+        self.assertTrue(morning["text_km"].startswith("អរុណ សួស្តី អ្នកនាង សុខ ដារា !"))
+        self.assertEqual(welcome_lines(khmer=None, english=None, sex=None, store="OPS Mart"),
+                         {"text_km": "សូម ស្វាគមន៍ មក កាន់ OPS Mart ។", "text_en": "Welcome to OPS Mart."})
+        # Unknown sex: no title rather than a wrong one.
+        self.assertIn("ទិវា សួស្តី ចាន់ សុបញ្ញា !", welcome_lines(khmer="ចាន់ សុបញ្ញា", english=None, sex=None, store=None,
+                                                             at=datetime(2026, 12, 19, 14, 0, tzinfo=LOCAL_TIME))["text_km"])
+
+    def test_local_khmer_voice_reads_khmer_only_and_returns_wav(self):
+        import io
+        import json
+        import tempfile
+        import wave
+        from pathlib import Path
+        import numpy as np
+        from kyc.partners.speech import KhmerVoice, spoken_khmer
+        self.assertEqual(spoken_khmer("សូម ស្វាគមន៍ មក កាន់ OPS Mart ។ សូម រីករាយ !"), "សូម ស្វាគមន៍ មក កាន់ ។ សូម រីករាយ !")
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "vocab.json").write_text(json.dumps({
+                "blank_id": 3, "sample_rate": 24000, "char_to_id": {"ស": 30, "ូ": 31, "ម": 32, " ": 133, "!": 126},
+                "voices": {"a__neutral": 0, "b__neutral": 1}, "default_voice": "a__neutral"}), encoding="utf-8")
+            (Path(folder) / "zio-tts.onnx").write_bytes(b"")
+            voice = KhmerVoice(Path(folder), "b__neutral")
+            self.assertEqual(voice.ids("សូម x!"), [3, 30, 3, 31, 3, 32, 3, 133, 3, 126, 3])  # unknown characters dropped
+            fed = []
+
+            class Session:
+                def run(self, _, feed):
+                    fed.append(feed)
+                    return [np.sin(np.linspace(0, 40, 2400, dtype=np.float32))[None, None, :] * 0.2]
+            voice._session = Session()
+            audio = voice.speak("សូម OPS !", cache=True)
+            self.assertIs(voice.speak("សូម OPS !", cache=True), audio)  # the nameless greeting is cached
+            self.assertEqual(len(fed), 1)
+            self.assertEqual(int(fed[0]["sid"][0]), 1)
+            with wave.open(io.BytesIO(audio)) as read:
+                self.assertEqual((read.getframerate(), read.getnchannels(), read.getsampwidth()), (24000, 1, 2))
+                self.assertEqual(read.getnframes(), 2400 + 2880)  # 120 ms of lead silence
+            with self.assertRaises(ValueError):
+                KhmerVoice(Path(folder), "missing")
 
 
 class DecisionTests(unittest.TestCase):
@@ -142,12 +194,49 @@ class FaceRecognitionPortalTests(PortalCase):
         self.assertEqual(result["identity"]["full_name_km"], "សុខ ដារា")
         self.assertEqual(result["kyc_status"], "VERIFIED")
         self.assertTrue(result["reference_id"].startswith("FR-"))
-        self.assertEqual(result["announcement"]["text_en"], "Welcome, Sok Dara.")
+        self.assertRegex(result["announcement"]["text_en"], r"^Good (morning|afternoon|evening), Sok Dara! Welcome to .+\. Enjoy your visit!$")
+        self.assertNotIn("sex", result["identity"])
+        # Without a neural voice the greeting audio is not offered (the device speaks the same line).
+        code, refused, _ = await browser.get(f"{BASE}/sessions/{result['id']}/greeting?environment=SANDBOX")
+        self.assertEqual((code, refused.get("reason_code")), (404, "VOICE_NOT_CONFIGURED"), refused)
+        spoken = []
+
+        class FakeSpeech:
+            media_type = "audio/wav"
+
+            def speak(self, text, cache=False):
+                spoken.append((text, cache))
+                return b"RIFFfake"
+        self.app.state.speech = FakeSpeech()
+        try:
+            code, capabilities, _ = await browser.get(f"{BASE}/capabilities?environment=SANDBOX")
+            self.assertTrue(capabilities["voice"]["neural"])
+            code, audio, headers = await browser.get(f"{BASE}/sessions/{result['id']}/greeting?environment=SANDBOX")
+            self.assertEqual((code, headers["content-type"], audio, headers["cache-control"]),
+                             (200, "audio/wav", b"RIFFfake", "no-store"))
+            self.assertIn("សុខ ដារា !", spoken[-1][0])
+            self.assertFalse(spoken[-1][1])  # a named line is never cached
+            # Not for a session that is still open (nothing decided: no lookups, no arbitrary text).
+            code, open_session, _ = await browser.post(f"{BASE}/sessions", {"environment": "SANDBOX"})
+            code, refused, _ = await browser.get(f"{BASE}/sessions/{open_session['id']}/greeting?environment=SANDBOX")
+            self.assertEqual((code, refused.get("reason_code")), (404, "NO_GREETING"), refused)
+            # Nor long after the result.
+            with Session(self.engine) as db, db.begin():
+                db.get(PartnerFaceSession, UUID(result["id"])).completed_at -= timedelta(minutes=5)
+            code, refused, _ = await browser.get(f"{BASE}/sessions/{result['id']}/greeting?environment=SANDBOX")
+            self.assertEqual((code, refused.get("reason_code")), (404, "NO_GREETING"), refused)
+        finally:
+            self.app.state.speech = None
         self.assertEqual(result["name_check"]["result"], "MATCH")
         self.assertIn("CHALLENGE_COMPLETED", result["liveness"]["reason_codes"])
         self.assertTrue(result["liveness"]["accepted_uncalibrated"])
         self.assertNotIn("scores", result["quality"])
         self.assertNotIn("match", result)  # scores stay server-side
+        self.assertNotIn("diagnostics", result["liveness"])  # pose and thresholds stay server-side
+        with Session(self.engine) as db:
+            stored = db.get(PartnerFaceSession, UUID(result["id"])).liveness["diagnostics"]
+        self.assertIn("baseline", stored)
+        self.assertTrue(stored["steps"] and all("best_movement" in item for item in stored["steps"]))
 
         code, again, _ = await browser.post(f"{BASE}/sessions/{result['id']}/verify?environment=SANDBOX")
         self.assertEqual((code, again["result_status"]), (200, "MATCHED"))  # idempotent
@@ -480,7 +569,7 @@ class FaceRecognitionFromKycTests(FaceRecognitionPortalTests):
                 db.add(document)
                 db.flush()
             if cipher is not None:
-                for name, value in (("full_name", "KHEN PHAKDEY"), ("full_name_local", "ខេន ភក្តី")):
+                for name, value in (("full_name", "KHEN PHAKDEY"), ("full_name_local", "ខេន ភក្តី"), ("sex", "M")):
                     context = f"field/{org}/{session_id}/{document.id}/{name}/normalized"
                     sealed_value, field_version = cipher.seal(value, context)
                     db.add(DocumentField(organization_id=org, session_id=session_id, document_id=document.id, field_name=name,
@@ -534,6 +623,9 @@ class FaceRecognitionFromKycTests(FaceRecognitionPortalTests):
         result = await self.recognize(browser, identity=6)
         self.assertEqual(result["result_status"], "MATCHED", result)
         self.assertEqual((result["identity"]["full_name_en"], result["identity"]["full_name_km"]), ("KHEN PHAKDEY", "ខេន ភក្តី"))
+        # Welcomed with the polite title from the card's sex, like a shop MC.
+        self.assertIn("លោក ខេន ភក្តី !", result["announcement"]["text_km"])
+        self.assertIn("Mr. Khen Phakdey!", result["announcement"]["text_en"])
         self.assertFalse(result["identity"]["synthetic"])
         # Someone else's face is not.
         self.assertNotEqual((await self.recognize(browser, identity=7))["result_status"], "MATCHED")

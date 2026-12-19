@@ -200,6 +200,19 @@ class AssessorTests(unittest.TestCase):
         self.assertTrue(outcome.retryable)
         self.assertFalse(outcome.steps[1]["completed"])
 
+    def test_diagnostics_record_pose_per_step_but_steps_stay_threshold_free(self):
+        outcome = self.run_frames(self.live(), ActiveLivenessPolicy(calibrated=True))
+        diagnostics = outcome.diagnostics
+        self.assertEqual(diagnostics["baseline"]["frames"], 2)
+        self.assertEqual([item["step"] for item in diagnostics["steps"]], list(self.steps[1:]))
+        for item in diagnostics["steps"]:
+            self.assertEqual(item["axis"], "b" if item["step"] == "LOOK_UP" else "a")
+            self.assertGreaterEqual(item["best_movement"], item["required_movement"])
+            self.assertEqual(len(item["movements"]), item["frames"])
+            self.assertGreaterEqual(item["frames_held"], item["frames_required"])
+        # The client-facing steps never carry thresholds or measurements.
+        self.assertTrue(all(set(step) <= {"step", "completed", "frames"} for step in outcome.steps))
+
     def test_up_and_down_complete_with_small_rotations_from_the_shared_neutral(self):
         steps = ("LOOK_STRAIGHT", "TURN_LEFT", "LOOK_UP", "LOOK_DOWN")
         neutral = [project(HEAD @ rotation(0, pitch)) for pitch in (-1.5, 1.5)]

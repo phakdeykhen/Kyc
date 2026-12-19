@@ -54,6 +54,7 @@ from kyc.face_identity.routes import router as face_identity_router
 from kyc.face_identity.service import FaceIdentityService
 from kyc.integrations.routes import router as integration_router
 from kyc.integrations.face import router as integration_face_router
+from kyc.partners import speech
 from kyc.partners.admin_routes import router as partner_admin_router
 from kyc.partners.face_recognition_routes import (admin_router as face_recognition_admin_router,
                                                   api_router as face_recognition_api_router,
@@ -223,6 +224,7 @@ def create_app(settings: Settings | None = None, database_engine: sa.Engine | No
             calibrated=configuration.face_match_calibrated,
             calibration_reference=configuration.face_match_calibration_reference)
         application.state.face_identity = FaceIdentityService(configuration, application.state)
+        application.state.speech = speech.from_settings(configuration)
         application.state.document_processor = build_document_processor(
             configuration, application.state.session_factory, application.state.capture_store, application.state.field_cipher)
         application.state.fraud_analyzer = build_fraud_analyzer(

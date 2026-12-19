@@ -66,6 +66,9 @@ class LivenessOutcome:
     steps: list[dict] = field(default_factory=list)
     metrics: dict = field(default_factory=dict)
     instructions: list[str] = field(default_factory=list)
+    # Server-side only: measured head pose per step and the thresholds applied, for tuning and
+    # review. Stored with the check; never returned to clients ("thresholds never leave the server").
+    diagnostics: dict = field(default_factory=dict)
     # Private request-memory values. Only the encrypted template may be retained.
     live_embedding: FaceEmbedding | None = field(default=None, repr=False)
     live_quality: FaceAssessment | None = field(default=None, repr=False)
@@ -156,6 +159,19 @@ def assess(frames: list[tuple[int, Image.Image, str]], steps: tuple[str, ...], e
            policy: ActiveLivenessPolicy | None = None) -> LivenessOutcome:
     """frames: (step index, image, sha256 of the uploaded bytes)."""
     policy = policy or ActiveLivenessPolicy()
+    diagnostics: dict = {}
+    outcome = _assess(frames, steps, engine, reference, match_policy, policy, diagnostics)
+    outcome.diagnostics = diagnostics
+    return outcome
+
+
+def _pose_values(sample: PoseSample) -> dict:
+    return {"a": round(sample.a, 4), "b": round(sample.b, 4)}
+
+
+def _assess(frames, steps, engine, reference, match_policy, policy: ActiveLivenessPolicy,
+            diagnostics: dict) -> LivenessOutcome:
+    """Fills `diagnostics` with what was measured, as far as the check got."""
     if not policy.min_frames <= len(frames) <= policy.max_frames:
         return _retry(["FRAME_COUNT_INVALID"])
     if any(not 0 <= index < len(steps) for index, _, _ in frames):
@@ -209,6 +225,8 @@ def assess(frames: list[tuple[int, Image.Image, str]], steps: tuple[str, ...], e
     if 0 not in samples:
         return _retry(sorted(set(reasons)) or ["BASELINE_NOT_CAPTURED"], instructions=["LOOK_STRAIGHT", "MORE_LIGHT"])
 
+    diagnostics["baseline"] = {**_pose_values(median_pose(samples[0])), "frames": len(samples[0]),
+                               "frontal_limit": policy.frontal_limit}
     if len(samples[0]) < policy.stable_frames_per_step:
         return _retry(["BASELINE_NOT_STABLE"], instructions=["HOLD_STILL", "LOOK_STRAIGHT"])
     if abs(median_pose(samples[0]).a) > policy.frontal_limit:
@@ -226,6 +244,7 @@ def assess(frames: list[tuple[int, Image.Image, str]], steps: tuple[str, ...], e
            for sample in samples[0]):
         return _retry(["BASELINE_NOT_STABLE"], instructions=["HOLD_STILL", "LOOK_STRAIGHT"])
     step_results = [{"step": BASELINE, "completed": True}]
+    diagnostics["steps"] = []
     for index, name in enumerate(steps[1:], start=1):
         axis, sign = DIRECTIONS[name]
         moves = [sign * (getattr(sample, axis) - getattr(baseline, axis)) if sample else float("-inf")
@@ -237,6 +256,12 @@ def assess(frames: list[tuple[int, Image.Image, str]], steps: tuple[str, ...], e
             longest = max(longest, held)
         step_results.append({"step": name, "completed": longest >= policy.stable_frames_per_step,
                              "frames": len(moves)})
+        measured = [move for move in moves if move != float("-inf")]
+        diagnostics["steps"].append({
+            "step": name, "axis": axis, "required_movement": needed,
+            "best_movement": round(max(measured), 4) if measured else None,
+            "movements": [round(move, 4) if move != float("-inf") else None for move in moves],
+            "frames": len(moves), "frames_held": longest, "frames_required": policy.stable_frames_per_step})
 
     # Possible flat geometry: expression and landmark error can produce the same measurements.
     flat_frames = 0
