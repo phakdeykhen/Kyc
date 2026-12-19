@@ -6,6 +6,7 @@ import { useAsync } from "../useAsync";
 import { Alert, Empty, EnvBadge, ErrorAlert, Field, Loading, Modal, PageHead, Pagination, SimulatedBadge, Spinner, StatusBadge } from "../components/ui";
 import { dateTime, humanize } from "../format";
 import { useCamera } from "@/lib/useCamera";
+import { useFaceDetector, type FaceBox, type FaceFit } from "@/lib/useFaceDetector";
 import NoCoveringIcons from "@/components/feature/NoCoveringIcons";
 import type { Environment } from "../types";
 
@@ -78,6 +79,34 @@ const STEP_HINT: Record<string, string> = {
   LOOK_UP: "Slowly tilt your chin up", LOOK_DOWN: "Slowly tilt your chin down",
 };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const FIT_HINT: Record<FaceFit, string> = {
+  none: "", multiple: "Only one person may be in front of the camera.", far: "Move a little closer.",
+  near: "Move back a little.", off_center: "Center your face in the oval.", good: "",
+};
+// A face held still this long in the browser is checked once by the server, then the check starts.
+const STEADY_MS = 300;
+
+/** Live boxes over the mirrored, object-fit: cover preview (same placement as the oval). */
+function FaceBoxes({ faces, video, good }: { faces: FaceBox[]; video: HTMLVideoElement | null; good: boolean }) {
+  if (!video?.videoWidth || faces.length === 0) return null;
+  const box = video.getBoundingClientRect();
+  const videoAspect = video.videoWidth / video.videoHeight, boxAspect = box.width / (box.height || 1);
+  // Cover crops the longer side: map frame fractions to container fractions.
+  const sx = videoAspect > boxAspect ? videoAspect / boxAspect : 1, sy = videoAspect > boxAspect ? 1 : boxAspect / videoAspect;
+  return (
+    <>
+      {faces.map((face, i) => {
+        const left = (1 - face.x - face.width - 0.5) * sx + 0.5, top = (face.y - 0.5) * sy + 0.5;
+        return (
+          <div key={i} aria-hidden="true" style={{ position: "absolute", left: `${left * 100}%`, top: `${top * 100}%`,
+            width: `${face.width * sx * 100}%`, height: `${face.height * sy * 100}%`, borderRadius: 8, pointerEvents: "none",
+            border: `2px solid ${good ? "var(--p-success)" : "var(--p-warning)"}`, boxShadow: "0 0 0 1px rgba(0,0,0,.25)",
+            transition: "left 60ms linear, top 60ms linear, width 60ms linear, height 60ms linear" }} />
+        );
+      })}
+    </>
+  );
+}
 
 /** A tiny grey thumbnail of the current video frame, kept in the browser. Comparing two of them tells
  *  whether anything moved, so an empty room needs no server calls. */
@@ -101,10 +130,15 @@ function changed(a: Uint8Array, b: Uint8Array): number {
 }
 const errorText = (caught: unknown) => (caught as Error).message || "That did not work. Try again.";
 
-/** Speaks the welcome line on this device only; nothing is recorded or sent anywhere. */
-function announce(session: RecognitionSession) {
-  const line = session.announcement;
-  if (!line || session.result_status !== "MATCHED" || !("speechSynthesis" in window)) return;
+/** Speaks the welcome line on this device only; nothing is recorded or sent anywhere. A matched
+ *  (KYC-verified) person is welcomed by name; with `everyone` (automatic / shop mode) anyone else who
+ *  is not found gets a plain welcome with no name. */
+function announce(session: RecognitionSession, voice: Capabilities["voice"], everyone: boolean) {
+  const generic = everyone && session.result_status === "NO_MATCH"
+    ? { text_en: "Welcome.", text_km: "សូមស្វាគមន៍", fallback_language: voice.fallback_language, khmer_preferred: voice.khmer_preferred }
+    : null;
+  const line = session.result_status === "MATCHED" ? session.announcement : generic;
+  if (!line || !("speechSynthesis" in window)) return;
   const synth = window.speechSynthesis;
   const voices = synth.getVoices();
   const khmer = voices.find((voice) => voice.lang.toLowerCase().startsWith("km"));
@@ -180,6 +214,10 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
     return stored === null ? capabilities.voice.default_enabled : stored === "on";
   });
   const runRef = useRef(0);
+  const autoRef = useRef(false);
+  const detector = useFaceDetector(camera.videoRef, camera.state === "live");
+  const detectorReady = useRef(false);
+  detectorReady.current = detector.status === "ready";
 
   useEffect(() => {
     if (camera.state === "starting") setPhase("permission");
@@ -201,8 +239,8 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
     setResult(session);
     setPhase("result");
     setStep(null);
-    if (voice) announce(session);
-  }, [voice]);
+    if (voice) announce(session, capabilities.voice, autoRef.current);
+  }, [voice, capabilities.voice]);
 
   /** A new recognition session; in automatic mode no claimed name is used. */
   const newSession = (withName: boolean) =>
@@ -235,6 +273,7 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
   /** Waits until two frames in a row show one usable face. `waiting`: no time limit and a calm
    *  "waiting for the next person" state while nobody is there (automatic mode). */
   const position = async (session: RecognitionSession, alive: () => boolean, waiting: boolean) => {
+    if (detectorReady.current) return positionLive(session, alive, waiting);
     let good = 0;
     const deadline = waiting ? Infinity : Date.now() + 45000;
     const expires = new Date(session.expires_at).getTime() - 15000;
@@ -260,6 +299,36 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
       await sleep((waiting && preview.state === "NO_FACE" ? 400 : 250) - (Date.now() - tick));
     }
     return true;
+  };
+
+  /** Browser detection decides when one face is in place (no server calls while nobody is there);
+   *  then one server preview confirms the quality before the check starts. */
+  const positionLive = async (session: RecognitionSession, alive: () => boolean, waiting: boolean) => {
+    const deadline = waiting ? Infinity : Date.now() + 45000;
+    const expires = new Date(session.expires_at).getTime() - 15000;
+    let lastFit: FaceFit | null = null;
+    while (alive()) {
+      if (Date.now() > deadline) throw new Error("No usable face was found in time. Check the lighting and try again.");
+      if (Date.now() > expires) return false;
+      const reading = detector.readingRef.current;
+      if (reading.fit !== lastFit) {
+        lastFit = reading.fit;
+        setHint(FIT_HINT[reading.fit]);
+        setPhase(reading.fit === "none" ? (waiting ? "waiting" : "detecting") : reading.fit === "good" ? "face_detected" : "position");
+      }
+      if (reading.fit !== "good" || reading.steadyMs < STEADY_MS) { await sleep(40); continue; }
+      const frame = await camera.grab(640, 0.8);
+      if (!frame) { await sleep(100); continue; }
+      const preview = await previewFrame(session.id, frame);
+      if (!alive()) return false;
+      if (preview.state === "FACE_DETECTED") { setHint(""); return true; }
+      const instruction = preview.instructions[0] ?? preview.reason_codes[0];
+      setHint(preview.state === "MULTIPLE_FACES" ? FIT_HINT.multiple : instruction ? STEP_HINT[instruction] ?? humanize(instruction) : "");
+      setPhase(preview.state === "QUALITY_INSUFFICIENT" ? "quality" : "position");
+      lastFit = null;
+      await sleep(300);
+    }
+    return false;
   };
 
   /** The head-movement challenge, capture and search for one positioned person. */
@@ -333,6 +402,17 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
     let session = await newSession(false);
     let empty = 0;
     const until = Date.now() + AUTO_STAY_MS;
+    if (detectorReady.current) {
+      // Left: no face seen in the browser for most of a second.
+      let since = Date.now();
+      while (alive() && Date.now() < until) {
+        if (detector.readingRef.current.fit !== "none") since = Date.now();
+        else if (Date.now() - since > 700) break;
+        await sleep(100);
+      }
+      if (alive() && Date.now() > new Date(session.expires_at).getTime() - 15000) session = await newSession(false);
+      return alive() ? session : null;
+    }
     while (alive() && empty < 2 && Date.now() < until) {
       if (Date.now() > new Date(session.expires_at).getTime() - 15000) session = await newSession(false);
       const tick = Date.now();
@@ -409,11 +489,12 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
     setPhase(camera.state === "live" ? "ready" : "not_connected");
   };
 
-  const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) === "on");
+  const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) !== "off");
   const { can } = usePortal();
   const canEnroll = can("face_recognition:enroll");
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState("");
+  autoRef.current = auto;
   const toggleAuto = () => {
     setAuto((current) => {
       localStorage.setItem(AUTO_KEY, current ? "off" : "on");
@@ -448,6 +529,10 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
             <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "var(--p-muted)" }}>
               <div style={{ textAlign: "center" }}><CameraOff size={36} /><p className="p-small">{camera.state === "starting" ? "Allow camera access in your browser." : "The camera is off."}</p></div>
             </div>
+          )}
+          {camera.state === "live" && phase !== "result" && (
+            <FaceBoxes faces={detector.reading.faces} video={camera.videoRef.current}
+                       good={detector.reading.fit === "good" || phase === "liveness" || phase === "searching"} />
           )}
           {camera.state === "live" && (
             <div aria-hidden="true" style={{ position: "absolute", left: "50%", top: "50%", width: "46%", height: "68%", transform: "translate(-50%, -50%)",
@@ -495,9 +580,9 @@ function RecognizeTab({ capabilities, environment }: { capabilities: Capabilitie
         {result ? <ResultCard session={result} onRetry={auto ? undefined : reset}
                               onAddPerson={environment === "SANDBOX" && canEnroll && !auto && camera.state === "live" ? () => setAdding(true) : undefined} />
           : auto ? <Empty icon={<UserCheck size={32} />} title={live ? "Waiting for the next person" : "Start the camera"}>
-              Automatic mode: when a person faces the camera they are {capabilities.liveness_required ? "checked with a short head movement" : "recognized straight away (quick check, greeting only)"} and, if found, greeted by name.
+              Automatic mode: when a person faces the camera they are {capabilities.liveness_required ? "checked with a short head movement" : "recognized straight away (quick check, greeting only)"}. A person who has done KYC is greeted by name; anyone else hears a plain welcome.
               The result clears when they leave.</Empty>
-          : <Empty icon={<UserCheck size={32} />} title="No result yet">Start the camera, then select Recognize face. The person follows a short head-movement check.</Empty>}
+          : <Empty icon={<UserCheck size={32} />} title="No result yet">Start the camera, then select Recognize face. As soon as a face is steady the person follows a short head-movement check.</Empty>}
       </div>
     </div>
   );
