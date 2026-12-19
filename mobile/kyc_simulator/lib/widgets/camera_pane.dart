@@ -1,7 +1,7 @@
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
-enum FrameShape { card, passport, oval }
+enum FrameShape { card, passport, oval, none }
 
 /// A camera preview filling its box, with a dimmed mask around a card or face-oval cut-out.
 /// The parent reads [CameraPaneState.controller] to take pictures.
@@ -113,7 +113,7 @@ class CameraPaneState extends State<CameraPane> with WidgetsBindingObserver {
                       child: Text(problem!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
                     ),
             ),
-          CustomPaint(painter: _MaskPainter(widget.shape, widget.ringColor ?? Colors.white)),
+          if (widget.shape != FrameShape.none) CustomPaint(painter: _MaskPainter(widget.shape, widget.ringColor ?? Colors.white)),
           if (widget.overlay != null) widget.overlay!,
         ]),
       ),

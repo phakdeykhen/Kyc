@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../api/api_error.dart';
 import '../api/capture_api.dart';
 import 'camera_pane.dart';
+import 'face_scan_ring.dart';
 import 'photo_step.dart';
 
 const _stepText = {
@@ -14,12 +15,6 @@ const _stepText = {
   'TURN_RIGHT': 'Turn your head to your right.',
   'LOOK_UP': 'Lift your chin slightly.',
   'LOOK_DOWN': 'Lower your chin slightly.',
-};
-const _arrow = {
-  'TURN_LEFT': Icons.arrow_back_rounded,
-  'TURN_RIGHT': Icons.arrow_forward_rounded,
-  'LOOK_UP': Icons.arrow_upward_rounded,
-  'LOOK_DOWN': Icons.arrow_downward_rounded,
 };
 const _faceText = {
   'NO_FACE': 'Tracking lost. Look straight ahead with your face in the oval.',
@@ -65,11 +60,19 @@ class _LivenessStepState extends State<LivenessStep> {
   final _camera = GlobalKey<CameraPaneState>();
   bool _running = false;
   bool _stopped = false;
-  String _coach = 'Hold the phone at eye level, about an arm\'s length away, with your face in the oval.';
+  bool _cancel = false;
+  // What the ring and the text show, as on the web's LivenessStage.
+  String _kind = 'idle'; // idle, baseline, move, center, checking, complete
+  String _title = '';
+  String _coach = '';
+  ScanFeedback _phase = ScanFeedback.active;
   String? _step;
-  int _current = 0;
-  int _total = 0;
-  bool _good = false;
+  int _moves = 0;
+  int _confirmedMoves = 0;
+  double _movement = 0;
+  int _held = 0;
+  int _hold = 2;
+  String? _outcome;
   List<String> _tips = const [];
 
   @override
@@ -78,11 +81,11 @@ class _LivenessStepState extends State<LivenessStep> {
     super.dispose();
   }
 
-  void _say(String text, {bool good = false}) {
+  void _say(String text, {ScanFeedback phase = ScanFeedback.active}) {
     if (mounted) {
       setState(() {
         _coach = text;
-        _good = good;
+        _phase = phase;
       });
     }
   }
@@ -96,14 +99,23 @@ class _LivenessStepState extends State<LivenessStep> {
     if (_running) return;
     setState(() {
       _running = true;
+      _cancel = false;
+      _outcome = null;
       _tips = const [];
+      _kind = 'baseline';
+      _title = 'Look straight ahead';
+      _coach = 'Getting ready…';
+      _phase = ScanFeedback.active;
+      _confirmedMoves = 0;
+      _movement = 0;
+      _held = 0;
+      _moves = 0;
     });
     Map<String, dynamic> issued;
     try {
       issued = await widget.api.livenessChallenge();
     } on ApiException catch (error) {
-      setState(() => _running = false);
-      _say(error.message);
+      _finish(error.message);
       return;
     }
     final steps = [for (final item in issued['steps'] as List) Map<String, dynamic>.from(item as Map)];
@@ -111,21 +123,27 @@ class _LivenessStepState extends State<LivenessStep> {
     final frames = <Uint8List>[], frameSteps = <int>[];
     Uint8List? baseline;
     var extras = <Uint8List>[];
-    setState(() => _total = steps.length);
+    setState(() {
+      _moves = steps.length - 1;
+      _hold = hold;
+    });
 
     Future<List<Uint8List>> follow(int index, String kind) async {
       final step = steps[index]['step'] as String;
       if (mounted) {
         setState(() {
-          _current = index;
+          _kind = kind;
           _step = kind == 'move' ? step : null;
+          _title = kind == 'move' ? (_stepText[step] ?? 'Follow the arrow.').replaceAll('.', '') : 'Look straight ahead';
+          _movement = 0;
+          _held = 0;
         });
       }
-      _say(kind == 'move' ? _stepText[step] ?? 'Follow the arrow.' : 'Look straight ahead and hold still.');
+      _say(kind == 'move' ? 'Move slowly, then hold.' : 'Keep your face in the circle and hold still.');
       var held = <Uint8List>[];
       final started = DateTime.now();
       while (true) {
-        if (_stopped || !mounted) throw _Stop('CANCELLED');
+        if (_stopped || !mounted || _cancel) throw _Stop('CANCELLED');
         final tick = DateTime.now();
         final frame = await _frame();
         var satisfied = false;
@@ -133,36 +151,43 @@ class _LivenessStepState extends State<LivenessStep> {
           try {
             final body = await widget.api.livenessGuide(challengeId: issued['challenge_id'] as String,
                 nonce: issued['nonce'] as String, step: index, frame: frame, baseline: baseline, baselineExtra: extras);
+            if (_cancel) throw _Stop('CANCELLED');
             final instructions = [for (final code in (body['instructions'] as List? ?? const [])) code as String];
             final recovery = instructions.map((code) => _recovery[code]).whereType<String>().firstOrNull;
+            final progress = (body['progress'] as num?)?.toDouble() ?? 0;
             if (body['face'] != 'OK') {
               held = [];
-              _say(recovery ?? _faceText[body['face']] ?? _faceText['UNCLEAR']!);
+              _say(recovery ?? _faceText[body['face']] ?? _faceText['UNCLEAR']!, phase: ScanFeedback.correction);
             } else {
               final state = body['state'];
               satisfied = kind == 'baseline' ? state == null || state == 'CENTERED' : state == (kind == 'center' ? 'CENTERED' : 'DONE');
+              if (mounted && kind == 'move') setState(() => _movement = satisfied ? 1 : progress);
               if (satisfied) {
-                _say(held.length + 1 >= hold ? 'Step confirmed.' : 'Movement detected. Hold still.', good: true);
+                _say(held.length + 1 >= hold ? 'Step confirmed.' : 'Movement detected. Hold still.',
+                    phase: held.length + 1 >= hold ? ScanFeedback.confirmed : ScanFeedback.hold);
+              } else if (state == 'WRONG_DIRECTION') {
+                _say('Wrong way. ${_stepText[step] ?? ''}', phase: ScanFeedback.correction);
+              } else if (recovery != null) {
+                _say(recovery, phase: ScanFeedback.correction);
               } else {
-                _say(recovery ??
-                    (state == 'WRONG_DIRECTION'
-                        ? 'Wrong way. ${_stepText[step] ?? ''}'
-                        : kind == 'move'
-                            ? (DateTime.now().difference(started).inSeconds > 5 ? 'Keep the phone still and move only your head.' : 'Keep going, slowly.')
-                            : 'Look straight ahead and hold still.'));
+                _say(kind == 'move'
+                    ? (DateTime.now().difference(started).inSeconds > 5 ? 'Keep the phone still and move only your head.' : 'Keep going, slowly.')
+                    : 'Keep your face in the circle and hold still.');
               }
             }
           } on ApiException catch (error) {
             if (error.status == 409 || error.status == 404) throw _Stop('CLOSED');
             if (error.status != 0 && error.status != 429 && error.status < 500) throw _Stop('ERROR', error.message);
-            _say('The connection is slow. Keep still…');
+            _say('The connection is slow. Keep still…', phase: ScanFeedback.correction);
           }
         }
         if (satisfied) {
           held.add(frame!);
+          if (mounted) setState(() => _held = held.length);
           if (held.length >= hold) return held;
         } else {
           held = [];
+          if (mounted && _held != 0) setState(() => _held = 0);
           if (DateTime.now().difference(started) > _stepTimeout) throw _Stop('TIMEOUT');
         }
         final wait = _interval - DateTime.now().difference(tick);
@@ -184,103 +209,193 @@ class _LivenessStepState extends State<LivenessStep> {
           frames.add(frame);
           frameSteps.add(index);
         }
+        if (mounted) setState(() => _confirmedMoves = index);
         if (index < steps.length - 1) await follow(0, 'center');
       }
     } on _Stop catch (stop) {
       if (!mounted) return;
-      setState(() {
-        _running = false;
-        _step = null;
-        _tips = stop.reason == 'TIMEOUT'
-            ? const ['Keep the phone still at eye level and move only your head.', 'Keep your whole face inside the oval.', 'Find even light.']
-            : const [];
-      });
-      _say(switch (stop.reason) {
-        'CLOSED' => 'Time ran out for this check. Press Start to try again.',
-        'TIMEOUT' => 'That step was not detected. Press Start to try again.',
+      _finish(switch (stop.reason) {
+        'CLOSED' => 'Time ran out for this check. Try again.',
+        'TIMEOUT' => 'That step was not detected. Try again.',
         'ERROR' => stop.message ?? 'Something went wrong. Try again.',
-        _ => '',
-      });
+        _ => null,
+      }, tips: stop.reason == 'TIMEOUT'
+          ? const ['Keep the phone still at eye level and move only your head.', 'Keep your whole face inside the circle.', 'Find even light.']
+          : const []);
       return;
     }
 
-    setState(() => _step = null);
-    _say('All steps done. Checking…', good: true);
+    setState(() {
+      _step = null;
+      _kind = 'checking';
+      _title = 'Submitting';
+    });
+    _say('Movement complete. Waiting for the server result.');
     try {
       final result = await widget.api.submitLiveness(challengeId: issued['challenge_id'] as String,
           nonce: issued['nonce'] as String, frames: frames, steps: frameSteps);
       if (!mounted) return;
       final retry = result['retry_allowed'] == true && result['status'] == 'LIVENESS_REQUIRED';
       if (retry) {
-        setState(() {
-          _running = false;
-          _tips = [for (final code in (result['instructions'] as List? ?? const [])) adviceFor(code as String)];
-        });
-        _say('Not confirmed. ${result['attempts_remaining']} attempts left. Press Start to try again.');
+        _finish('Not confirmed. ${result['attempts_remaining']} attempts left.',
+            tips: [for (final code in (result['instructions'] as List? ?? const [])) adviceFor(code as String)]);
       } else {
-        _say('Liveness check complete.', good: true);
-        await Future<void>.delayed(const Duration(milliseconds: 700));
+        setState(() {
+          _kind = 'complete';
+          _title = 'Face scan complete';
+        });
+        _say('Liveness check complete.', phase: ScanFeedback.confirmed);
+        await Future<void>.delayed(const Duration(milliseconds: 900));
         widget.onFinished();
       }
     } on ApiException catch (error) {
-      if (!mounted) return;
-      setState(() => _running = false);
-      _say(error.message);
+      if (mounted) _finish(error.message);
     }
+  }
+
+  void _finish(String? outcome, {List<String> tips = const []}) {
+    if (!mounted) return;
+    setState(() {
+      _running = false;
+      _kind = 'idle';
+      _step = null;
+      _outcome = outcome;
+      _tips = tips;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme, text = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Liveness check', style: text.headlineSmall),
-        const SizedBox(height: 6),
-        Text('A few slow head movements show that you are present.', style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
-        const SizedBox(height: 14),
-        Expanded(
-          child: CameraPane(
-            key: _camera,
-            lens: CameraLensDirection.front,
-            preset: ResolutionPreset.medium,
-            shape: FrameShape.oval,
-            ringColor: _good ? const Color(0xFF34A853) : null,
-            overlay: _step != null && _arrow[_step] != null
-                ? Align(
-                    alignment: const Alignment(0, .78),
-                    child: CircleAvatar(radius: 28, backgroundColor: scheme.primary, child: Icon(_arrow[_step], color: Colors.white, size: 34)),
-                  )
-                : null,
+    final checking = _kind == 'checking';
+    final complete = _kind == 'complete';
+    final ringProgress = _moves == 0
+        ? 0.0
+        : ((_confirmedMoves + (_kind == 'move' && _phase != ScanFeedback.confirmed ? _movement : 0)) / _moves).clamp(0.0, 1.0);
+    final camera = CameraPane(
+      key: _camera,
+      lens: CameraLensDirection.front,
+      preset: ResolutionPreset.medium,
+      shape: FrameShape.none,
+    );
+    final ring = FaceScanRing(
+      camera: camera,
+      running: _running,
+      scanning: !_running,
+      progress: _running ? ringProgress : 0,
+      confirmedProgress: _running && _moves > 0 ? _confirmedMoves / _moves : 0,
+      complete: complete || (checking && _moves > 0 && _confirmedMoves == _moves),
+      aligned: _running && _kind != 'move' && (_phase == ScanFeedback.hold || _phase == ScanFeedback.confirmed),
+      cue: _running && _kind == 'move' ? _step : null,
+      cueProgress: _movement,
+      feedback: _phase,
+      center: checking
+          ? Container(
+              width: 64,
+              height: 64,
+              decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xE60F172A)),
+              padding: const EdgeInsets.all(18),
+              child: const CircularProgressIndicator(strokeWidth: 3, color: Colors.white),
+            )
+          : null,
+    );
+
+    if (!_running) {
+      // Before the scan: the circle with a sweeping highlight, what to do, and the start button.
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('Movement check', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: Colors.white)),
+          const SizedBox(height: 6),
+          const Text(
+            'Position your face in the circle, then follow each arrow with a slight head movement. '
+            'Keep the camera still and your whole face visible. No video is kept.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 15, height: 1.5, color: Color(0xFFA8B1BD)),
           ),
-        ),
-        const SizedBox(height: 12),
-        if (_total > 0)
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            for (var i = 0; i < _total; i++)
-              Container(
-                width: 10,
-                height: 10,
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: i < _current ? const Color(0xFF34A853) : i == _current && _running ? scheme.primary : scheme.outlineVariant,
+          const SizedBox(height: 12),
+          Expanded(child: Center(child: ring)),
+          if (_outcome != null) ...[
+            const SizedBox(height: 8),
+            Text(_outcome!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFFFDE68A))),
+          ],
+          for (final tip in _tips)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('• $tip', textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: Color(0xFFA8B1BD))),
+            ),
+          const SizedBox(height: 14),
+          FilledButton(onPressed: _run, child: Text(_outcome != null ? 'Try again' : 'Start face scan')),
+        ]),
+      );
+    }
+
+    // During the scan: full screen, dark, the ring large, one instruction and a hold bar.
+    final tone = switch (_phase) {
+      ScanFeedback.confirmed || ScanFeedback.hold => const Color(0xFF86EFAC),
+      ScanFeedback.correction => const Color(0xFFFDE68A),
+      ScanFeedback.active => const Color(0xFF93C5FD),
+    };
+    final mark = switch (_phase) { ScanFeedback.confirmed => '✓ ', ScanFeedback.correction => '⚠ ', _ => '' };
+    return Material(
+      color: const Color(0xFF0F172A),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SizedBox(
+              height: 48,
+              child: Row(children: [
+                TextButton(
+                  onPressed: checking || complete ? null : () => setState(() => _cancel = true),
+                  child: const Text('Cancel', style: TextStyle(color: Color(0xFFBFDBFE), fontSize: 15)),
                 ),
-              ),
+                Expanded(
+                  child: Text(_moves > 0 ? '$_confirmedMoves of $_moves done' : 'Positioning',
+                      textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 14)),
+                ),
+                const SizedBox(width: 72),
+              ]),
+            ),
+            const SizedBox(height: 8),
+            Expanded(child: Center(child: ring)),
+            const SizedBox(height: 16),
+            Semantics(
+              liveRegion: true,
+              child: Column(children: [
+                Text(_title, textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 22, height: 1.3, fontWeight: FontWeight.w600, color: Colors.white)),
+                const SizedBox(height: 8),
+                Text('$mark$_coach', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.5, color: tone)),
+              ]),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 8,
+              child: checking || complete
+                  ? null
+                  : Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 360),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(end: (_held / _hold).clamp(0.0, 1.0)),
+                            duration: const Duration(milliseconds: 200),
+                            builder: (context, value, _) => LinearProgressIndicator(
+                              value: value,
+                              minHeight: 8,
+                              backgroundColor: const Color(0xFF475569),
+                              color: _phase == ScanFeedback.confirmed ? const Color(0xFF4ADE80) : const Color(0xFF60A5FA),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+            const SizedBox(height: 24),
           ]),
-        const SizedBox(height: 10),
-        Text(_coach, textAlign: TextAlign.center, style: text.titleSmall?.copyWith(color: _good ? const Color(0xFF34A853) : null)),
-        for (final tip in _tips)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text('• $tip', textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant)),
-          ),
-        const SizedBox(height: 14),
-        FilledButton(
-          onPressed: _running ? null : _run,
-          child: _running ? const Text('Follow the instructions…') : const Text("Start — I'm ready"),
         ),
-      ]),
+      ),
     );
   }
 }
