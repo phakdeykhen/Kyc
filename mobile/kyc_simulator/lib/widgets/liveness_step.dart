@@ -270,9 +270,6 @@ class _LivenessStepState extends State<LivenessStep> {
   Widget build(BuildContext context) {
     final checking = _kind == 'checking';
     final complete = _kind == 'complete';
-    final ringProgress = _moves == 0
-        ? 0.0
-        : ((_confirmedMoves + (_kind == 'move' && _phase != ScanFeedback.confirmed ? _movement : 0)) / _moves).clamp(0.0, 1.0);
     final camera = CameraPane(
       key: _camera,
       lens: CameraLensDirection.front,
@@ -283,8 +280,6 @@ class _LivenessStepState extends State<LivenessStep> {
       camera: camera,
       running: _running,
       scanning: !_running,
-      progress: _running ? ringProgress : 0,
-      confirmedProgress: _running && _moves > 0 ? _confirmedMoves / _moves : 0,
       complete: complete || (checking && _moves > 0 && _confirmedMoves == _moves),
       aligned: _running && _kind != 'move' && (_phase == ScanFeedback.hold || _phase == ScanFeedback.confirmed),
       cue: _running && _kind == 'move' ? _step : null,

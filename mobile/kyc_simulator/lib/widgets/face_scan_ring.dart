@@ -2,9 +2,12 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'glass.dart';
+
 /// The web's face scan ring (Frontend/src/pages/verify/components/FaceScanRing.tsx) for Flutter:
-/// a round camera inside 72 ticks that fill blue as the head moves and green once a movement is
-/// confirmed, a cue badge beside it, and Face ID–style arcs that lean the way to move.
+/// a round camera inside 72 ticks, an arrow on the edge of the circle on the side to move toward,
+/// and Face ID–style arcs that lean the same way. Only the ticks on that side light up: they fill
+/// outward from the arrow as the head moves, and turn green once the movement is confirmed.
 enum ScanFeedback { active, hold, confirmed, correction }
 
 const _ticks = 72;
@@ -13,13 +16,19 @@ const _aligned = Color(0xFF64748B);
 const _blue = Color(0xFF0A84FF);
 const _green = Color(0xFF22C55E);
 const _arc = Color(0xFF38BDF8);
+const _amber = Color(0xFFD97706);
+
+/// Where each movement sits on the ring, in degrees clockwise from the top. The preview is a
+/// mirror, so the user's right is on the screen's right.
+const _centres = {'LOOK_UP': 0.0, 'TURN_RIGHT': 90.0, 'LOOK_DOWN': 180.0, 'TURN_LEFT': 270.0};
+
+/// Half the width of the lit sector, in degrees.
+const _sector = 45.0;
 
 class FaceScanRing extends StatefulWidget {
   const FaceScanRing({
     super.key,
     required this.camera,
-    this.progress = 0,
-    this.confirmedProgress = 0,
     this.complete = false,
     this.aligned = false,
     this.cue,
@@ -32,12 +41,6 @@ class FaceScanRing extends StatefulWidget {
 
   /// The camera preview; it is clipped to the circle.
   final Widget camera;
-
-  /// Overall progress (0–1) from confirmed steps plus the current movement: blue ticks.
-  final double progress;
-
-  /// Confirmed movements only (0–1): green ticks.
-  final double confirmedProgress;
 
   /// Every movement done: the whole ring turns green.
   final bool complete;
@@ -90,35 +93,44 @@ class _FaceScanRingState extends State<FaceScanRing> with SingleTickerProviderSt
     final confirmed = widget.complete || widget.feedback == ScanFeedback.confirmed;
     return LayoutBuilder(builder: (context, box) {
       final size = math.min(box.maxWidth, box.maxHeight.isFinite ? box.maxHeight : double.infinity).clamp(80.0, 408.0);
-      // The circle is centred. The arcs over the face show which way to move; there is no arrow.
+      // The ring fills 80% of the box; the margin holds the arrow on the side to move toward.
+      final ring = size * .8;
+      final inset = (size - ring) / 2;
+      final badge = size * .13;
+      final centre = widget.cue == null ? null : _centres[widget.cue];
       return Center(
         child: SizedBox(
           width: size,
           height: size,
           child: Stack(clipBehavior: Clip.none, children: [
-            Positioned.fill(
+            Positioned(
+              left: inset,
+              top: inset,
+              width: ring,
+              height: ring,
               child: TweenAnimationBuilder<double>(
-                tween: Tween(end: widget.progress.clamp(0, 1)),
+                tween: Tween(end: centre == null ? 0 : widget.cueProgress.clamp(0, 1)),
                 duration: const Duration(milliseconds: 300),
-                builder: (context, progress, _) => TweenAnimationBuilder<double>(
-                  tween: Tween(end: widget.complete ? 1 : widget.confirmedProgress.clamp(0, 1)),
-                  duration: const Duration(milliseconds: 500),
-                  curve: Curves.easeOut,
-                  builder: (context, confirmedProgress, _) => CustomPaint(
-                    painter: _TicksPainter(progress: progress, confirmed: confirmedProgress, aligned: widget.aligned),
-                  ),
+                curve: Curves.easeOut,
+                builder: (context, fill, _) => CustomPaint(
+                  painter: _TicksPainter(centre: centre, fill: fill, complete: widget.complete,
+                      confirmed: confirmed, correction: widget.feedback == ScanFeedback.correction, aligned: widget.aligned),
                 ),
               ),
             ),
             if (widget.scanning && !still)
-              Positioned.fill(
+              Positioned(
+                left: inset,
+                top: inset,
+                width: ring,
+                height: ring,
                 child: RotationTransition(turns: _loop, child: const CustomPaint(painter: _SweepPainter())),
               ),
             Positioned(
-              left: size * .11,
-              top: size * .11,
-              width: size * .78,
-              height: size * .78,
+              left: inset + ring * .11,
+              top: inset + ring * .11,
+              width: ring * .78,
+              height: ring * .78,
               child: ClipOval(
                 child: ColoredBox(
                   color: const Color(0xFFE2E8F0),
@@ -147,6 +159,26 @@ class _FaceScanRingState extends State<FaceScanRing> with SingleTickerProviderSt
                 ),
               ),
             ),
+            if (centre != null && widget.running && !widget.complete)
+              AnimatedBuilder(
+                animation: _loop,
+                builder: (context, _) {
+                  // On the ring's edge in the cue direction, nudging outward: "move this way".
+                  final nudge = still ? 0.0 : math.sin(_loop.value * 2 * math.pi * 2).abs() * size * .025;
+                  final angle = centre * math.pi / 180;
+                  final distance = ring / 2 + badge * .3 + nudge;
+                  final x = size / 2 + math.sin(angle) * distance - badge / 2;
+                  final y = size / 2 - math.cos(angle) * distance - badge / 2;
+                  return Positioned(
+                    left: x,
+                    top: y,
+                    width: badge,
+                    height: badge,
+                    child: _CueBadge(cue: widget.cue!, confirmed: confirmed,
+                        correction: widget.feedback == ScanFeedback.correction),
+                  );
+                },
+              ),
           ]),
         ),
       );
@@ -154,10 +186,50 @@ class _FaceScanRingState extends State<FaceScanRing> with SingleTickerProviderSt
   }
 }
 
+/// A round glass badge, tinted by state, with a thick arrow (or a tick once confirmed).
+class _CueBadge extends StatelessWidget {
+  const _CueBadge({required this.cue, required this.confirmed, required this.correction});
+  final String cue;
+  final bool confirmed;
+  final bool correction;
+
+  static const _icons = {
+    'LOOK_UP': Icons.arrow_upward_rounded,
+    'TURN_RIGHT': Icons.arrow_forward_rounded,
+    'LOOK_DOWN': Icons.arrow_downward_rounded,
+    'TURN_LEFT': Icons.arrow_back_rounded,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final colour = confirmed ? _green : correction ? _amber : _blue;
+    return LayoutBuilder(builder: (context, box) => TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: colour),
+      duration: const Duration(milliseconds: 200),
+      builder: (context, tint, _) => GlassSurface.circle(
+        tint: tint ?? colour,
+        // Strong enough to read on the light page, light enough for the glass to show.
+        tintStrength: .78,
+        child: Icon(confirmed ? Icons.check_rounded : _icons[cue] ?? Icons.arrow_upward_rounded,
+            color: Colors.white, size: box.maxWidth * .6,
+            shadows: [Shadow(color: Colors.black.withValues(alpha: .25), blurRadius: 4)]),
+      ),
+    ));
+  }
+}
+
 class _TicksPainter extends CustomPainter {
-  _TicksPainter({required this.progress, required this.confirmed, required this.aligned});
-  final double progress;
-  final double confirmed;
+  _TicksPainter({required this.centre, required this.fill, required this.complete, required this.confirmed,
+      required this.correction, required this.aligned});
+
+  /// The cue direction in degrees, or null between movements.
+  final double? centre;
+
+  /// How far the current movement has got (0–1): the lit part spreads out from the centre.
+  final double fill;
+  final bool complete;
+  final bool confirmed;
+  final bool correction;
   final bool aligned;
 
   @override
@@ -165,24 +237,41 @@ class _TicksPainter extends CustomPainter {
     final scale = size.width / 200;
     canvas.save();
     canvas.scale(scale);
-    final green = (confirmed * _ticks).floor(), blue = (progress * _ticks).floor();
+    final idle = aligned ? _aligned : _idle;
+    final tone = confirmed ? _green : correction ? _amber : _blue;
     for (var i = 0; i < _ticks; i++) {
-      final lit = i < green || i < blue;
+      final angle = i * 360 / _ticks;
+      var colour = idle;
+      var long = false;
+      if (complete) {
+        colour = _green;
+        long = true;
+      } else if (centre != null) {
+        final raw = (angle - centre!).abs() % 360;
+        final offset = math.min(raw, 360 - raw);
+        if (offset <= _sector) {
+          // The whole sector shows the direction; the moved part is solid and longer.
+          final moved = confirmed || offset <= fill * _sector;
+          colour = moved ? tone : tone.withValues(alpha: .35);
+          long = moved;
+        }
+      }
       final paint = Paint()
-        ..color = i < green ? _green : i < blue ? _blue : (aligned ? _aligned : _idle)
+        ..color = colour
         ..strokeWidth = 2.4
         ..strokeCap = StrokeCap.round;
       canvas.save();
       canvas.translate(100, 100);
-      canvas.rotate(i * 2 * math.pi / _ticks);
-      canvas.drawLine(const Offset(0, -84), Offset(0, lit ? -96 : -91), paint);
+      canvas.rotate(angle * math.pi / 180);
+      canvas.drawLine(const Offset(0, -84), Offset(0, long ? -97 : -91), paint);
       canvas.restore();
     }
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_TicksPainter old) => old.progress != progress || old.confirmed != confirmed || old.aligned != aligned;
+  bool shouldRepaint(_TicksPainter old) => old.centre != centre || old.fill != fill || old.complete != complete
+      || old.confirmed != confirmed || old.correction != correction || old.aligned != aligned;
 }
 
 /// A bright highlight running round the tick band.
@@ -236,7 +325,7 @@ class _ScanLinePainter extends CustomPainter {
   bool shouldRepaint(_ScanLinePainter old) => old.t != t;
 }
 
-/// Face ID–style guide over the face, in place of an arrow. With a cue, a fan of thin glowing
+/// Face ID–style guide over the face, beside the arrow. With a cue, a fan of thin glowing
 /// lines opens on that side (a meridian for left/right, a parallel for up/down); a light wave runs
 /// outward along it, and the further the head has moved, the more lines are lit. With no cue,
 /// both arcs breathe gently.
